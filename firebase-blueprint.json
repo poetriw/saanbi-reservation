@@ -1,0 +1,218 @@
+{
+  "entities": {
+    "Booking": {
+      "title": "Booking",
+      "description": "Customer haircut reservation record containing private contact details and booking status.",
+      "type": "object",
+      "properties": {
+        "bookingCode": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 24,
+          "pattern": "^SNB-[A-Z0-9\\-]+$"
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "whatsapp": {
+          "type": "string",
+          "minLength": 9,
+          "maxLength": 20,
+          "pattern": "^[0-9+\\-\\s]+$"
+        },
+        "instagram": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "serviceId": {
+          "type": "string",
+          "enum": ["haircut", "haircut-wash", "haircut-styling", "haircut-beard", "premium-package"]
+        },
+        "serviceName": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 60
+        },
+        "price": {
+          "type": "number"
+        },
+        "durationMinutes": {
+          "type": "number"
+        },
+        "date": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "time": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 5,
+          "pattern": "^\\d{2}:\\d{2}$"
+        },
+        "slotKey": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 16,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}_\\d{2}-\\d{2}$"
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Pending", "Confirmed", "Completed", "Cancelled"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "bookingCode",
+        "fullName",
+        "whatsapp",
+        "serviceId",
+        "serviceName",
+        "price",
+        "durationMinutes",
+        "date",
+        "time",
+        "slotKey",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PublicSlot": {
+      "title": "PublicSlot",
+      "description": "Public, non-PII slot lock document representing booked or admin-blocked time slots to prevent double-booking.",
+      "type": "object",
+      "properties": {
+        "date": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "time": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 5,
+          "pattern": "^\\d{2}:\\d{2}$"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["booked", "blocked"]
+        },
+        "bookingId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "serviceId": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["date", "time", "status", "updatedAt"]
+    },
+    "BlockedDate": {
+      "title": "BlockedDate",
+      "description": "Admin-blocked date on which no reservations can be scheduled.",
+      "type": "object",
+      "properties": {
+        "date": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["date", "reason", "createdAt"]
+    },
+    "CustomSlot": {
+      "title": "CustomSlot",
+      "description": "Additional bookable hourly slot opened by the admin for a specific date.",
+      "type": "object",
+      "properties": {
+        "date": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "time": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 5,
+          "pattern": "^\\d{2}:\\d{2}$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["date", "time", "createdAt"]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Trusted admin access registry keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin"]
+        }
+      },
+      "required": ["email", "role"]
+    }
+  },
+  "firestore": {
+    "/bookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/Booking" },
+      "description": "Private customer reservation documents containing PII; admin-only read/update/delete, public validated atomic create."
+    },
+    "/public_slots/{slotKey}": {
+      "schema": { "$ref": "#/entities/PublicSlot" },
+      "description": "Public non-PII schedule availability locks keyed by YYYY-MM-DD_HH-MM."
+    },
+    "/blocked_dates/{dateId}": {
+      "schema": { "$ref": "#/entities/BlockedDate" },
+      "description": "Dates blocked by admin from accepting new bookings, keyed by YYYY-MM-DD."
+    },
+    "/custom_slots/{slotKey}": {
+      "schema": { "$ref": "#/entities/CustomSlot" },
+      "description": "Extra bookable slots added by admin, keyed by YYYY-MM-DD_HH-MM."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Admin role documents for RBAC checks."
+    }
+  }
+}

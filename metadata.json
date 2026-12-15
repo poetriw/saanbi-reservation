@@ -1,0 +1,6 @@
+{
+  "name": "SAANBI BARBER RESERVATION",
+  "description": "Website reservasi cukur individu resmi kapster Isranbi Takdir (@saannbi) di Makassar. Cek jadwal real-time, pilih layanan, dan booking langsung secara online.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

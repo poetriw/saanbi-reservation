@@ -149,7 +149,7 @@ export const BarberProfileSection: React.FC<BarberProfileSectionProps> = ({
                     Kontak WhatsApp Reservasi
                   </dt>
                   <dd className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-sm font-bold text-[#05060A] dark:text-white tabular-nums">
-                    <span>Admin: {BARBER_PROFILE.displayPhone}</span>
+                    <span>WhatsApp: {BARBER_PROFILE.displayPhone}</span>
                     <span aria-hidden="true" className="text-black/25 dark:text-white/25">·</span>
                     <span className="text-[#4F5565] dark:text-white/75 font-semibold">
                       Direct: {BARBER_PROFILE.directPhone}

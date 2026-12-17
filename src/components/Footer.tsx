@@ -6,10 +6,9 @@ import { SaanbiLogo } from './SaanbiLogo';
 
 interface FooterProps {
   onNavigateHome: (sectionId?: string) => void;
-  onOpenAdmin: () => void;
 }
 
-export const Footer: React.FC<FooterProps> = ({ onNavigateHome, onOpenAdmin }) => {
+export const Footer: React.FC<FooterProps> = ({ onNavigateHome }) => {
   return (
     <footer className="bg-white dark:bg-black text-[#05060A] dark:text-white border-t border-black/10 dark:border-white/10 py-12 transition-colors duration-300">
       <div className="mx-auto max-w-[1200px] px-4 sm:px-6">
@@ -47,13 +46,6 @@ export const Footer: React.FC<FooterProps> = ({ onNavigateHome, onOpenAdmin }) =
                 {item.label}
               </a>
             ))}
-            <button
-              type="button"
-              onClick={onOpenAdmin}
-              className="hover:text-[#243BFF] dark:hover:text-[#8EA0FF] font-semibold transition-colors"
-            >
-              Admin
-            </button>
             <a
               href={BARBER_PROFILE.instagramUrl}
               target="_blank"

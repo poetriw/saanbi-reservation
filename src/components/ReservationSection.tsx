@@ -342,7 +342,7 @@ export const ReservationSection: React.FC<ReservationSectionProps> = ({
               <div className="rounded-2xl border border-black/10 dark:border-white/10 bg-[#F6F7F9] dark:bg-[#0B0C10] p-4">
                 <div className="flex items-center gap-2 text-xs font-semibold text-[#243BFF] dark:text-[#8EA0FF] mb-2">
                   <Send className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Notifikasi Admin ({BARBER_PROFILE.adminWhatsappLocal})</span>
+                  <span>Notifikasi Kapster ({BARBER_PROFILE.adminWhatsappLocal})</span>
                 </div>
                 <pre className="whitespace-pre-wrap font-sans text-xs text-[#252832] dark:text-slate-300 leading-relaxed">
                   {adminAlertPreview}
@@ -368,7 +368,7 @@ export const ReservationSection: React.FC<ReservationSectionProps> = ({
                 className="flex-1 inline-flex items-center justify-center gap-2.5 rounded-full bg-[#243BFF] hover:bg-[#1A30E8] px-6 py-3.5 text-sm font-semibold text-white transition-all cobalt-glow whitespace-nowrap"
               >
                 <MessageCircle className="h-4 w-4" aria-hidden="true" />
-                Kirim Konfirmasi ke WhatsApp Admin
+                Kirim Konfirmasi ke WhatsApp Kapster
               </a>
 
               <button
@@ -404,7 +404,7 @@ export const ReservationSection: React.FC<ReservationSectionProps> = ({
             Booking Jadwal Cukur Anda
           </h2>
           <p className="mt-3 text-sm sm:text-base text-[#4F5565] dark:text-white/65 leading-relaxed">
-            Pilih layanan, tanggal, dan jam yang tersedia secara langsung di bawah ini. Jadwal terkunci otomatis real-time, tercatat ke Google Spreadsheet, dan langsung dikirim ke WhatsApp admin ({BARBER_PROFILE.displayPhone}).
+            Pilih layanan, tanggal, dan jam yang tersedia secara langsung di bawah ini. Jadwal terkunci otomatis real-time, tercatat ke Google Spreadsheet, dan langsung dikirim ke WhatsApp Kapster ({BARBER_PROFILE.displayPhone}).
           </p>
         </div>
 

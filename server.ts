@@ -5,6 +5,27 @@ import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { createServer as createViteServer } from 'vite';
+import {
+  buildAdminSessionCookieHeader,
+  buildClearAdminCookieHeader,
+  claimInitialRuntimePassword,
+  getAuthConfigStatus,
+  isAuthRateLimited,
+  isSameOriginMutation,
+  readAdminCookieFromRequest,
+  setNoCacheAdminHeaders,
+  signAdminSessionToken,
+  verifyAdminPassword,
+  verifyAdminSessionToken,
+} from './server/adminAuth';
+import {
+  fetchReservationsFromGoogleSheets,
+  fetchWithTimeout,
+  isSafeGoogleAppsScriptUrl,
+  isValidAdminStatus,
+  recordServerReservation,
+  updateReservationStatusInSheets,
+} from './server/reservationStore';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -26,20 +47,6 @@ function isRateLimited(ip: string): boolean {
   }
   entry.count += 1;
   return entry.count > RATE_LIMIT_MAX;
-}
-
-/**
- * SSRF Guard: Only allow official Google Apps Script HTTPS webhook endpoints.
- */
-function isSafeGoogleAppsScriptUrl(rawUrl: string): boolean {
-  try {
-    const parsed = new URL(rawUrl);
-    if (parsed.protocol !== 'https:') return false;
-    const host = parsed.hostname.toLowerCase();
-    return host === 'script.google.com' || host === 'script.googleusercontent.com';
-  } catch {
-    return false;
-  }
 }
 
 /**
@@ -87,20 +94,6 @@ function formatAdminWhatsAppMessage(data: {
   ].join('\n');
 }
 
-async function fetchWithTimeout(
-  url: string,
-  init: RequestInit,
-  timeoutMs = 8000
-): Promise<Response> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    return await fetch(url, { ...init, signal: controller.signal });
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 async function sendToGoogleSheets(payload: {
   timestamp: string;
   nama: string;
@@ -109,6 +102,7 @@ async function sendToGoogleSheets(payload: {
   jamReservasi: string;
   layanan: string;
   catatan: string;
+  status: string;
 }): Promise<{ configured: boolean; synced: boolean; error?: string }> {
   const webhookUrl = (process.env.GOOGLE_SHEETS_WEBHOOK_URL || '').trim();
   if (!webhookUrl) {
@@ -234,30 +228,42 @@ async function sendAdminWhatsAppNotification(message: string): Promise<{
   }
 }
 
-interface InstagramCache {
-  fetchedAt: number;
-  items: Array<{
-    id: string;
-    caption: string;
-    imageUrl: string;
-    permalink: string;
-    likes: number;
-    timestamp: string;
-  }>;
+function requireValidAdminSession(req: express.Request, res: express.Response): boolean {
+  setNoCacheAdminHeaders(res);
+  const token = readAdminCookieFromRequest(req);
+  const verified = verifyAdminSessionToken(token);
+  if (!verified.valid) {
+    res.status(401).json({
+      ok: false,
+      error: 'Akses ditolak. Sesi admin tidak valid atau sudah kedaluwarsa.',
+    });
+    return false;
+  }
+  return true;
 }
 
-let igCache: InstagramCache | null = null;
-const IG_CACHE_TTL_MS = 5 * 60_000;
+function injectNoIndexMeta(html: string): string {
+  if (/name=["']robots["']/i.test(html)) {
+    return html;
+  }
+  return html.replace(
+    '<head>',
+    '<head>\n    <meta name="robots" content="noindex, nofollow" />'
+  );
+}
 
 async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
 
   // Baseline security headers
-  app.use((_req, res, next) => {
+  app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('Permissions-Policy', 'geolocation=(), camera=(), microphone=()');
+    if (req.path === '/saanbi-kelola-x9' || req.path.startsWith('/saanbi-kelola-x9/')) {
+      setNoCacheAdminHeaders(res);
+    }
     next();
   });
 
@@ -279,11 +285,10 @@ async function startServer() {
       whatsappConfigured: waConfigured,
       whatsappProvider: provider,
       adminWhatsapp: (process.env.ADMIN_WHATSAPP_NUMBER || DEFAULT_ADMIN_WA).trim(),
-      instagramGraphConfigured: Boolean((process.env.INSTAGRAM_ACCESS_TOKEN || '').trim()),
     });
   });
 
-  // Google Sheets + Admin WhatsApp Notification Relay
+  // Google Sheets + WhatsApp Notification Relay (Public booking flow)
   app.post('/api/reservations/notify', async (req, res) => {
     const clientIp = req.ip || 'unknown';
     if (isRateLimited(clientIp)) {
@@ -319,11 +324,24 @@ async function startServer() {
     }
 
     const timestamp = new Date().toISOString();
+    const formattedTime = `${time} WITA`;
+
+    recordServerReservation({
+      timestamp,
+      fullName,
+      whatsapp,
+      date,
+      time: formattedTime,
+      serviceName,
+      notes,
+      status: 'Pending',
+    });
+
     const adminMessage = formatAdminWhatsAppMessage({
       fullName,
       whatsapp,
       date,
-      time: `${time} WITA`,
+      time: formattedTime,
       serviceName,
       notes,
     });
@@ -334,16 +352,17 @@ async function startServer() {
         nama: fullName,
         whatsapp,
         tanggalReservasi: date,
-        jamReservasi: `${time} WITA`,
+        jamReservasi: formattedTime,
         layanan: serviceName,
         catatan: notes,
+        status: 'Pending',
       }),
       sendAdminWhatsAppNotification(adminMessage),
     ]);
 
     res.json({
       ok: true,
-      statusMessage: 'Data berhasil disimpan dan admin telah diberitahu',
+      statusMessage: 'Data berhasil disimpan dan konfirmasi telah dikirim',
       integrations: {
         sheetsConfigured: sheetsResult.configured,
         sheetsSynced: sheetsResult.synced,
@@ -356,72 +375,178 @@ async function startServer() {
     });
   });
 
-  // Instagram Graph API Feed Proxy (graceful curated fallback when token not configured)
-  app.get('/api/instagram-feed', async (_req, res) => {
-    const token = (process.env.INSTAGRAM_ACCESS_TOKEN || '').trim();
-    if (!token) {
-      res.json({ source: 'curated', items: [] });
+  // =========================================================================
+  // HIDDEN ADMIN DASHBOARD ENDPOINTS (/api/admin-*)
+  // =========================================================================
+
+  app.get('/api/admin-check', (req, res) => {
+    setNoCacheAdminHeaders(res);
+    const token = readAdminCookieFromRequest(req);
+    const verified = verifyAdminSessionToken(token);
+    const config = getAuthConfigStatus();
+
+    res.json({
+      ok: true,
+      authenticated: verified.valid,
+      configured: config.configured,
+      authSource: config.authSource,
+      secretKeyConfigured: config.secretKeyConfigured,
+      expiresAt: verified.payload?.exp ?? null,
+    });
+  });
+
+  app.post('/api/admin-setup', (req, res) => {
+    setNoCacheAdminHeaders(res);
+    if (!isSameOriginMutation(req)) {
+      res.status(403).json({ ok: false, error: 'Origin tidak diizinkan.' });
+      return;
+    }
+    if (isAuthRateLimited(req.ip || 'unknown')) {
+      res.status(429).json({
+        ok: false,
+        error: 'Terlalu banyak percobaan. Silakan tunggu beberapa menit.',
+      });
       return;
     }
 
-    if (igCache && Date.now() - igCache.fetchedAt < IG_CACHE_TTL_MS) {
-      res.json({ source: 'graph_api', items: igCache.items });
+    const config = getAuthConfigStatus();
+    if (config.configured) {
+      res.status(403).json({
+        ok: false,
+        error: 'Password admin sudah dikonfigurasi dan terkunci.',
+      });
       return;
     }
 
-    try {
-      const url = new URL('https://graph.instagram.com/me/media');
-      url.searchParams.set(
-        'fields',
-        'id,caption,media_type,media_url,permalink,thumbnail_url,timestamp,like_count'
-      );
-      url.searchParams.set('limit', '6');
-      url.searchParams.set('access_token', token);
-
-      const response = await fetchWithTimeout(url.toString(), { method: 'GET' }, 7000);
-      if (!response.ok) {
-        res.json({ source: 'curated', items: [] });
-        return;
-      }
-
-      const data = (await response.json()) as {
-        data?: Array<{
-          id?: string;
-          caption?: string;
-          media_type?: string;
-          media_url?: string;
-          thumbnail_url?: string;
-          permalink?: string;
-          timestamp?: string;
-          like_count?: number;
-        }>;
-      };
-
-      const items = (data.data ?? [])
-        .map((post) => {
-          const img = post.media_type === 'VIDEO' ? post.thumbnail_url : post.media_url;
-          if (!img || !post.permalink) return null;
-          return {
-            id: String(post.id ?? Math.random()),
-            caption: String(post.caption ?? 'Precision cut by @saannbi').slice(0, 140),
-            imageUrl: img,
-            permalink: post.permalink,
-            likes: typeof post.like_count === 'number' ? post.like_count : 0,
-            timestamp: String(post.timestamp ?? ''),
-          };
-        })
-        .filter((x): x is NonNullable<typeof x> => x !== null)
-        .slice(0, 6);
-
-      if (items.length > 0) {
-        igCache = { fetchedAt: Date.now(), items };
-        res.json({ source: 'graph_api', items });
-        return;
-      }
-      res.json({ source: 'curated', items: [] });
-    } catch {
-      res.json({ source: 'curated', items: [] });
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    const claimed = claimInitialRuntimePassword(password);
+    if (!claimed.ok) {
+      res.status(400).json({ ok: false, error: claimed.error });
+      return;
     }
+
+    const { token, expiresAt } = signAdminSessionToken();
+    res.setHeader('Set-Cookie', buildAdminSessionCookieHeader(token));
+    res.json({
+      ok: true,
+      authenticated: true,
+      configured: true,
+      authSource: 'runtime_claimed',
+      expiresAt,
+    });
+  });
+
+  app.post('/api/admin-login', (req, res) => {
+    setNoCacheAdminHeaders(res);
+    if (!isSameOriginMutation(req)) {
+      res.status(403).json({ ok: false, error: 'Origin tidak diizinkan.' });
+      return;
+    }
+    if (isAuthRateLimited(req.ip || 'unknown')) {
+      res.status(429).json({
+        ok: false,
+        error: 'Terlalu banyak percobaan login. Silakan tunggu beberapa menit.',
+      });
+      return;
+    }
+
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    if (!password) {
+      res.status(400).json({
+        ok: false,
+        error: 'Password wajib diisi.',
+      });
+      return;
+    }
+
+    const check = verifyAdminPassword(password);
+    if (!check.valid) {
+      if (check.reason === 'unconfigured') {
+        res.status(503).json({
+          ok: false,
+          code: 'UNCONFIGURED',
+          error: 'ADMIN_PASSWORD belum diatur pada environment server.',
+        });
+        return;
+      }
+      res.status(401).json({
+        ok: false,
+        error: 'Password salah. Silakan periksa kembali.',
+      });
+      return;
+    }
+
+    const { token, expiresAt } = signAdminSessionToken();
+    res.setHeader('Set-Cookie', buildAdminSessionCookieHeader(token));
+    res.json({
+      ok: true,
+      authenticated: true,
+      expiresAt,
+    });
+  });
+
+  app.post('/api/admin-logout', (req, res) => {
+    setNoCacheAdminHeaders(res);
+    if (!isSameOriginMutation(req)) {
+      res.status(403).json({ ok: false, error: 'Origin tidak diizinkan.' });
+      return;
+    }
+    res.setHeader('Set-Cookie', buildClearAdminCookieHeader());
+    res.json({ ok: true, authenticated: false });
+  });
+
+  app.get('/api/admin-reservations', async (req, res) => {
+    if (!requireValidAdminSession(req, res)) return;
+    const data = await fetchReservationsFromGoogleSheets();
+    res.json({
+      ok: true,
+      ...data,
+    });
+  });
+
+  app.patch('/api/admin-reservations', async (req, res) => {
+    if (!requireValidAdminSession(req, res)) return;
+    if (!isSameOriginMutation(req)) {
+      res.status(403).json({ ok: false, error: 'Origin tidak diizinkan.' });
+      return;
+    }
+
+    const body = req.body ?? {};
+    const id = typeof body.id === 'string' ? body.id.trim() : '';
+    const statusRaw = body.status;
+    const rowNumber =
+      typeof body.rowNumber === 'number' && Number.isInteger(body.rowNumber) && body.rowNumber >= 2
+        ? body.rowNumber
+        : null;
+
+    if (!id || !isValidAdminStatus(statusRaw)) {
+      res.status(400).json({
+        ok: false,
+        error: 'ID reservasi atau status tidak valid (Pending, Confirmed, atau Cancelled).',
+      });
+      return;
+    }
+
+    const result = await updateReservationStatusInSheets({
+      id,
+      rowNumber,
+      status: statusRaw,
+    });
+
+    if (!result.ok) {
+      res.status(502).json({
+        ok: false,
+        error: result.error || 'Gagal memperbarui status reservasi.',
+      });
+      return;
+    }
+
+    res.json({
+      ok: true,
+      id,
+      status: statusRaw,
+      syncedToSheets: result.syncedToSheets,
+    });
   });
 
   const httpServer = http.createServer(app);
@@ -437,10 +562,39 @@ async function startServer() {
       },
       appType: 'spa',
     });
+
+    // Ensure hidden route always returns HTML with <meta name="robots" content="noindex, nofollow">
+    app.get(['/saanbi-kelola-x9', '/saanbi-kelola-x9/*'], async (req, res, next) => {
+      setNoCacheAdminHeaders(res);
+      try {
+        const templatePath = path.resolve(__dirname, 'index.html');
+        const rawHtml = fs.readFileSync(templatePath, 'utf-8');
+        const transformed = await vite.transformIndexHtml(
+          req.originalUrl,
+          injectNoIndexMeta(rawHtml)
+        );
+        res.status(200).setHeader('Content-Type', 'text/html').end(transformed);
+      } catch (err) {
+        next(err);
+      }
+    });
+
     app.use(vite.middlewares);
   } else {
     const distPath = path.resolve(__dirname, 'dist');
     app.use(express.static(distPath));
+
+    app.get(['/saanbi-kelola-x9', '/saanbi-kelola-x9/*'], (_req, res) => {
+      setNoCacheAdminHeaders(res);
+      const indexFile = path.join(distPath, 'index.html');
+      if (fs.existsSync(indexFile)) {
+        const html = fs.readFileSync(indexFile, 'utf-8');
+        res.status(200).setHeader('Content-Type', 'text/html').end(injectNoIndexMeta(html));
+      } else {
+        res.status(404).send('Build output not found.');
+      }
+    });
+
     app.get('*', (_req, res) => {
       const indexFile = path.join(distPath, 'index.html');
       if (fs.existsSync(indexFile)) {

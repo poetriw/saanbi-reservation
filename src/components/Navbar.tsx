@@ -3,10 +3,7 @@ import { Menu, Moon, Sun, X } from 'lucide-react';
 import type { ThemeMode } from '../hooks/useTheme';
 import { SaanbiLogo } from './SaanbiLogo';
 
-export type ActiveRoute = 'home' | 'admin';
-
 interface NavbarProps {
-  activeRoute: ActiveRoute;
   theme: ThemeMode;
   introFinished: boolean;
   onToggleTheme: () => void;
@@ -14,7 +11,6 @@ interface NavbarProps {
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
-  activeRoute,
   theme,
   introFinished,
   onToggleTheme,
@@ -37,7 +33,7 @@ export const Navbar: React.FC<NavbarProps> = ({
     onNavigateHome(sectionId);
   };
 
-  const isOverlayTop = !scrolled && !mobileMenuOpen && activeRoute === 'home';
+  const isOverlayTop = !scrolled && !mobileMenuOpen;
 
   return (
     <header

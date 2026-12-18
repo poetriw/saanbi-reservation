@@ -7,8 +7,8 @@ import {
   isSameOriginMutation,
   setNoCacheAdminHeaders,
   signAdminSessionToken,
-} from '../server/adminAuth';
-import { getClientIp, readJsonBody, sendJson, type VercelRequestLike } from '../server/vercelHelpers';
+} from './_lib/adminAuth.js';
+import { getClientIp, readJsonBody, sendJson, type VercelRequestLike } from './_lib/vercelHelpers.js';
 
 export default async function handler(req: VercelRequestLike, res: ServerResponse): Promise<void> {
   setNoCacheAdminHeaders(res);
@@ -37,7 +37,14 @@ export default async function handler(req: VercelRequestLike, res: ServerRespons
     return;
   }
 
-  const body = await readJsonBody(req);
+  let body: Record<string, unknown>;
+  try {
+    body = await readJsonBody(req);
+  } catch {
+    sendJson(res, 413, { ok: false, error: 'Payload terlalu besar.' });
+    return;
+  }
+
   const password = typeof body.password === 'string' ? body.password : '';
   const claimed = claimInitialRuntimePassword(password);
   if (!claimed.ok) {

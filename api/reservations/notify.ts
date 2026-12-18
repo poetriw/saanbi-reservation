@@ -3,8 +3,8 @@ import {
   fetchWithTimeout,
   isSafeGoogleAppsScriptUrl,
   recordServerReservation,
-} from '../../server/reservationStore';
-import { getClientIp, readJsonBody, sendJson, type VercelRequestLike } from '../../server/vercelHelpers';
+} from '../_lib/reservationStore.js';
+import { getClientIp, readJsonBody, sendJson, type VercelRequestLike } from '../_lib/vercelHelpers.js';
 
 const DEFAULT_ADMIN_WA = '0895335648351';
 const rateBucket = new Map<string, { count: number; resetAt: number }>();
@@ -39,7 +39,14 @@ export default async function handler(req: VercelRequestLike, res: ServerRespons
     return;
   }
 
-  const body = await readJsonBody(req);
+  let body: Record<string, unknown>;
+  try {
+    body = await readJsonBody(req);
+  } catch {
+    sendJson(res, 413, { ok: false, error: 'Payload terlalu besar.' });
+    return;
+  }
+
   const fullName = typeof body.fullName === 'string' ? body.fullName.trim().slice(0, 80) : '';
   const whatsapp = typeof body.whatsapp === 'string' ? body.whatsapp.trim().slice(0, 24) : '';
   const date = typeof body.date === 'string' ? body.date.trim() : '';

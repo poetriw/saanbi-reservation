@@ -4,13 +4,13 @@ import {
   readAdminCookieFromRequest,
   setNoCacheAdminHeaders,
   verifyAdminSessionToken,
-} from '../server/adminAuth';
+} from './_lib/adminAuth.js';
 import {
   fetchReservationsFromGoogleSheets,
   isValidAdminStatus,
   updateReservationStatusInSheets,
-} from '../server/reservationStore';
-import { readJsonBody, sendJson, type VercelRequestLike } from '../server/vercelHelpers';
+} from './_lib/reservationStore.js';
+import { readJsonBody, sendJson, type VercelRequestLike } from './_lib/vercelHelpers.js';
 
 export default async function handler(req: VercelRequestLike, res: ServerResponse): Promise<void> {
   setNoCacheAdminHeaders(res);
@@ -36,7 +36,15 @@ export default async function handler(req: VercelRequestLike, res: ServerRespons
       sendJson(res, 403, { ok: false, error: 'Origin tidak diizinkan.' });
       return;
     }
-    const body = await readJsonBody(req);
+
+    let body: Record<string, unknown>;
+    try {
+      body = await readJsonBody(req);
+    } catch {
+      sendJson(res, 413, { ok: false, error: 'Payload terlalu besar.' });
+      return;
+    }
+
     const id = typeof body.id === 'string' ? body.id.trim() : '';
     const statusRaw = body.status;
     const rowNumber =

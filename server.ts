@@ -17,7 +17,7 @@ import {
   signAdminSessionToken,
   verifyAdminPassword,
   verifyAdminSessionToken,
-} from './server/adminAuth';
+} from './api/_lib/adminAuth.js';
 import {
   fetchReservationsFromGoogleSheets,
   fetchWithTimeout,
@@ -25,7 +25,7 @@ import {
   isValidAdminStatus,
   recordServerReservation,
   updateReservationStatusInSheets,
-} from './server/reservationStore';
+} from './api/_lib/reservationStore.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);

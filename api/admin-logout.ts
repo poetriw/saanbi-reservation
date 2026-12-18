@@ -3,8 +3,8 @@ import {
   buildClearAdminCookieHeader,
   isSameOriginMutation,
   setNoCacheAdminHeaders,
-} from '../server/adminAuth';
-import { sendJson, type VercelRequestLike } from '../server/vercelHelpers';
+} from './_lib/adminAuth.js';
+import { sendJson, type VercelRequestLike } from './_lib/vercelHelpers.js';
 
 export default function handler(req: VercelRequestLike, res: ServerResponse): void {
   setNoCacheAdminHeaders(res);

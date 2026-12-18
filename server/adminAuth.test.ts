@@ -14,7 +14,7 @@ import {
   signAdminSessionToken,
   verifyAdminPassword,
   verifyAdminSessionToken,
-} from './adminAuth';
+} from '../api/_lib/adminAuth.js';
 
 test('verifyAdminPassword uses ADMIN_PASSWORD env var when configured', () => {
   const prevPass = process.env.ADMIN_PASSWORD;

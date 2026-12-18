@@ -35,6 +35,56 @@ service cloud.firestore {
     }
 
     // === Validation Blueprints ===
+    function isValidReservation(data) {
+      return data.keys().hasAll([
+          'nama',
+          'whatsapp',
+          'tanggalReservasi',
+          'jamReservasi',
+          'layanan',
+          'catatan',
+          'status',
+          'slotKey',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'nama',
+          'whatsapp',
+          'tanggalReservasi',
+          'jamReservasi',
+          'layanan',
+          'catatan',
+          'status',
+          'slotKey',
+          'bookingCode',
+          'serviceId',
+          'price',
+          'durationMinutes',
+          'instagram',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.nama is string && data.nama.size() >= 2 && data.nama.size() <= 80
+        && data.whatsapp is string && data.whatsapp.size() >= 9 && data.whatsapp.size() <= 20 && data.whatsapp.matches('^[0-9+\\-\\s]+$')
+        && data.tanggalReservasi is string && data.tanggalReservasi.size() == 10 && data.tanggalReservasi.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.jamReservasi is string && data.jamReservasi.size() >= 5 && data.jamReservasi.size() <= 12 && data.jamReservasi.matches('^\\d{2}:\\d{2}(\\sWITA)?$')
+        && data.layanan is string && data.layanan.size() >= 3 && data.layanan.size() <= 80
+        && data.catatan is string && data.catatan.size() <= 300
+        && data.status is string && data.status in ['Pending', 'Confirmed', 'Cancelled']
+        && data.slotKey is string && data.slotKey.size() == 16 && data.slotKey.matches('^\\d{4}-\\d{2}-\\d{2}_\\d{2}-\\d{2}$')
+        && data.slotKey[0:10] == data.tanggalReservasi
+        && data.slotKey[11:13] == data.jamReservasi[0:2]
+        && data.slotKey[14:16] == data.jamReservasi[3:5]
+        && (!('bookingCode' in data) || (data.bookingCode is string && data.bookingCode.size() >= 6 && data.bookingCode.size() <= 24 && data.bookingCode.matches('^SNB-[A-Z0-9\\-]+$')))
+        && (!('serviceId' in data) || (data.serviceId is string && data.serviceId in ['haircut', 'delivery-haircut', 'haircut-wash', 'haircut-styling', 'haircut-beard', 'premium-package']))
+        && (!('price' in data) || (data.price is number && data.price >= 0 && data.price <= 2000000))
+        && (!('durationMinutes' in data) || (data.durationMinutes is number && data.durationMinutes >= 15 && data.durationMinutes <= 240))
+        && (!('instagram' in data) || (data.instagram is string && data.instagram.size() <= 40))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     function isValidBooking(data) {
       return data.keys().hasAll([
           'bookingCode',
@@ -123,12 +173,37 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
-    // === Private Customer Bookings (PII Isolated — Admin Only Read/Update/Delete) ===
+    // === Primary Customer Reservations (PII Isolated — Admin Only Read/Update/Delete) ===
+    match /reservations/{reservationId} {
+      allow get: if isValidId(reservationId) && isAdmin();
+      allow list: if isAdmin();
+
+      // Customers can create a Pending reservation atomically paired with a fresh public_slots lock
+      allow create: if isValidId(reservationId)
+        && isValidReservation(incoming())
+        && incoming().status == 'Pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && !exists(/databases/$(database)/documents/blocked_dates/$(incoming().tanggalReservasi))
+        && !exists(/databases/$(database)/documents/public_slots/$(incoming().slotKey))
+        && existsAfter(/databases/$(database)/documents/public_slots/$(incoming().slotKey));
+
+      // Action-based status update restricted strictly to verified Admin
+      allow update: if isValidId(reservationId)
+        && isValidReservation(incoming())
+        && isAdmin()
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+
+      allow delete: if isValidId(reservationId) && isAdmin();
+    }
+
+    // === Legacy Customer Bookings (PII Isolated — Admin Only Read/Update/Delete) ===
     match /bookings/{bookingId} {
       allow get: if isValidId(bookingId) && isAdmin();
       allow list: if isAdmin();
 
-      // Customers can create a Pending booking atomically paired with a fresh public_slots lock
       allow create: if isValidId(bookingId)
         && isValidBooking(incoming())
         && incoming().status == 'Pending'
@@ -138,7 +213,6 @@ service cloud.firestore {
         && !exists(/databases/$(database)/documents/public_slots/$(incoming().slotKey))
         && existsAfter(/databases/$(database)/documents/public_slots/$(incoming().slotKey));
 
-      // Action-based update restricted strictly to verified Admin
       allow update: if isValidId(bookingId)
         && isValidBooking(incoming())
         && isAdmin()
@@ -146,11 +220,8 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          // Action: Update booking status
           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) ||
-          // Action: Edit schedule / service / notes
           incoming().diff(existing()).affectedKeys().hasOnly(['date', 'time', 'slotKey', 'serviceId', 'serviceName', 'price', 'durationMinutes', 'notes', 'updatedAt']) ||
-          // Action: Update notes only
           incoming().diff(existing()).affectedKeys().hasOnly(['notes', 'updatedAt'])
         );
 
@@ -162,7 +233,7 @@ service cloud.firestore {
       allow get: if isValidId(slotKey);
       allow list: if request.query.limit <= 250;
 
-      // Public booking lock (atomic with /bookings/{bookingId}) OR Admin slot block/restore
+      // Public booking lock (atomic with /reservations/{id} or /bookings/{id}) OR Admin slot block/restore
       allow create: if isValidId(slotKey)
         && isValidPublicSlot(incoming(), slotKey)
         && incoming().updatedAt == request.time
@@ -172,7 +243,10 @@ service cloud.firestore {
             incoming().status == 'booked'
             && 'bookingId' in incoming()
             && !exists(/databases/$(database)/documents/blocked_dates/$(incoming().date))
-            && existsAfter(/databases/$(database)/documents/bookings/$(incoming().bookingId))
+            && (
+              existsAfter(/databases/$(database)/documents/reservations/$(incoming().bookingId)) ||
+              existsAfter(/databases/$(database)/documents/bookings/$(incoming().bookingId))
+            )
           )
         );
 

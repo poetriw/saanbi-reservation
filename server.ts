@@ -18,14 +18,6 @@ import {
   verifyAdminPassword,
   verifyAdminSessionToken,
 } from './api/_lib/adminAuth.js';
-import {
-  fetchReservationsFromGoogleSheets,
-  fetchWithTimeout,
-  isSafeGoogleAppsScriptUrl,
-  isValidAdminStatus,
-  recordServerReservation,
-  updateReservationStatusInSheets,
-} from './api/_lib/reservationStore.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -49,9 +41,6 @@ function isRateLimited(ip: string): boolean {
   return entry.count > RATE_LIMIT_MAX;
 }
 
-/**
- * SSRF Guard for Wablas domain allowlist.
- */
 function isSafeWablasDomain(domain: string): boolean {
   return /^[a-z0-9-]+\.wablas\.com$/i.test(domain.trim());
 }
@@ -94,45 +83,17 @@ function formatAdminWhatsAppMessage(data: {
   ].join('\n');
 }
 
-async function sendToGoogleSheets(payload: {
-  timestamp: string;
-  nama: string;
-  whatsapp: string;
-  tanggalReservasi: string;
-  jamReservasi: string;
-  layanan: string;
-  catatan: string;
-  status: string;
-}): Promise<{ configured: boolean; synced: boolean; error?: string }> {
-  const webhookUrl = (process.env.GOOGLE_SHEETS_WEBHOOK_URL || '').trim();
-  if (!webhookUrl) {
-    return { configured: false, synced: false };
-  }
-  if (!isSafeGoogleAppsScriptUrl(webhookUrl)) {
-    return {
-      configured: true,
-      synced: false,
-      error: 'URL webhook harus menggunakan HTTPS script.google.com.',
-    };
-  }
-
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs = 8000
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const res = await fetchWithTimeout(webhookUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-      redirect: 'follow',
-    });
-    if (!res.ok) {
-      return { configured: true, synced: false, error: `HTTP ${res.status}` };
-    }
-    return { configured: true, synced: true };
-  } catch (err) {
-    return {
-      configured: true,
-      synced: false,
-      error: err instanceof Error ? err.message : 'Sheets webhook timeout',
-    };
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -269,26 +230,7 @@ async function startServer() {
 
   app.use(express.json({ limit: '64kb' }));
 
-  // Health & integration configuration status (non-sensitive booleans only)
-  app.get('/api/integrations/status', (_req, res) => {
-    const sheetsUrl = (process.env.GOOGLE_SHEETS_WEBHOOK_URL || '').trim();
-    const provider = (process.env.WHATSAPP_PROVIDER || 'fonnte').trim().toLowerCase();
-    const waConfigured =
-      (provider === 'fonnte' && Boolean((process.env.FONNTE_TOKEN || '').trim())) ||
-      (provider === 'wablas' && Boolean((process.env.WABLAS_TOKEN || '').trim())) ||
-      (provider === 'twilio' &&
-        Boolean((process.env.TWILIO_ACCOUNT_SID || '').trim()) &&
-        Boolean((process.env.TWILIO_AUTH_TOKEN || '').trim()));
-
-    res.json({
-      sheetsConfigured: Boolean(sheetsUrl && isSafeGoogleAppsScriptUrl(sheetsUrl)),
-      whatsappConfigured: waConfigured,
-      whatsappProvider: provider,
-      adminWhatsapp: (process.env.ADMIN_WHATSAPP_NUMBER || DEFAULT_ADMIN_WA).trim(),
-    });
-  });
-
-  // Google Sheets + WhatsApp Notification Relay (Public booking flow)
+  // Optional WhatsApp Notification Relay (Primary DB is Firebase Firestore)
   app.post('/api/reservations/notify', async (req, res) => {
     const clientIp = req.ip || 'unknown';
     if (isRateLimited(clientIp)) {
@@ -323,20 +265,7 @@ async function startServer() {
       return;
     }
 
-    const timestamp = new Date().toISOString();
     const formattedTime = `${time} WITA`;
-
-    recordServerReservation({
-      timestamp,
-      fullName,
-      whatsapp,
-      date,
-      time: formattedTime,
-      serviceName,
-      notes,
-      status: 'Pending',
-    });
-
     const adminMessage = formatAdminWhatsAppMessage({
       fullName,
       whatsapp,
@@ -346,26 +275,12 @@ async function startServer() {
       notes,
     });
 
-    const [sheetsResult, whatsappResult] = await Promise.all([
-      sendToGoogleSheets({
-        timestamp,
-        nama: fullName,
-        whatsapp,
-        tanggalReservasi: date,
-        jamReservasi: formattedTime,
-        layanan: serviceName,
-        catatan: notes,
-        status: 'Pending',
-      }),
-      sendAdminWhatsAppNotification(adminMessage),
-    ]);
+    const whatsappResult = await sendAdminWhatsAppNotification(adminMessage);
 
     res.json({
       ok: true,
-      statusMessage: 'Data berhasil disimpan dan konfirmasi telah dikirim',
+      statusMessage: 'Reservasi berhasil disimpan dan jadwal telah terkunci',
       integrations: {
-        sheetsConfigured: sheetsResult.configured,
-        sheetsSynced: sheetsResult.synced,
         whatsappConfigured: whatsappResult.configured,
         whatsappNotified: whatsappResult.sent,
         whatsappProvider: whatsappResult.provider,
@@ -376,7 +291,7 @@ async function startServer() {
   });
 
   // =========================================================================
-  // HIDDEN ADMIN DASHBOARD ENDPOINTS (/api/admin-*)
+  // HIDDEN ADMIN SESSION ENDPOINTS (/api/admin-*)
   // =========================================================================
 
   app.get('/api/admin-check', (req, res) => {
@@ -495,57 +410,12 @@ async function startServer() {
     res.json({ ok: true, authenticated: false });
   });
 
-  app.get('/api/admin-reservations', async (req, res) => {
+  app.get('/api/admin-reservations', (req, res) => {
     if (!requireValidAdminSession(req, res)) return;
-    const data = await fetchReservationsFromGoogleSheets();
     res.json({
       ok: true,
-      ...data,
-    });
-  });
-
-  app.patch('/api/admin-reservations', async (req, res) => {
-    if (!requireValidAdminSession(req, res)) return;
-    if (!isSameOriginMutation(req)) {
-      res.status(403).json({ ok: false, error: 'Origin tidak diizinkan.' });
-      return;
-    }
-
-    const body = req.body ?? {};
-    const id = typeof body.id === 'string' ? body.id.trim() : '';
-    const statusRaw = body.status;
-    const rowNumber =
-      typeof body.rowNumber === 'number' && Number.isInteger(body.rowNumber) && body.rowNumber >= 2
-        ? body.rowNumber
-        : null;
-
-    if (!id || !isValidAdminStatus(statusRaw)) {
-      res.status(400).json({
-        ok: false,
-        error: 'ID reservasi atau status tidak valid (Pending, Confirmed, atau Cancelled).',
-      });
-      return;
-    }
-
-    const result = await updateReservationStatusInSheets({
-      id,
-      rowNumber,
-      status: statusRaw,
-    });
-
-    if (!result.ok) {
-      res.status(502).json({
-        ok: false,
-        error: result.error || 'Gagal memperbarui status reservasi.',
-      });
-      return;
-    }
-
-    res.json({
-      ok: true,
-      id,
-      status: statusRaw,
-      syncedToSheets: result.syncedToSheets,
+      storage: 'firestore',
+      collection: 'reservations',
     });
   });
 
@@ -563,7 +433,6 @@ async function startServer() {
       appType: 'spa',
     });
 
-    // Ensure hidden route always returns HTML with <meta name="robots" content="noindex, nofollow">
     app.get(['/saanbi-kelola-x9', '/saanbi-kelola-x9/*'], async (req, res, next) => {
       setNoCacheAdminHeaders(res);
       try {

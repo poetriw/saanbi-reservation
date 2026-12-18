@@ -184,9 +184,9 @@ export default function App() {
       ];
     });
 
-    // 3. Forward to backend relay for Google Apps Script Spreadsheet & WhatsApp notification
-    let statusMessage = 'Data berhasil disimpan dan konfirmasi telah dikirim';
-    let sheetsSynced = false;
+    // 3. Optional backend relay for automated WhatsApp notification (data already safely persisted in Firestore)
+    let statusMessage = 'Reservasi berhasil disimpan dan jadwal telah terkunci';
+    const sheetsSynced = false;
     let whatsappNotified = false;
 
     try {
@@ -206,14 +206,13 @@ export default function App() {
       if (res.ok) {
         const data = (await res.json()) as {
           statusMessage?: string;
-          integrations?: { sheetsSynced?: boolean; whatsappNotified?: boolean };
+          integrations?: { whatsappNotified?: boolean };
         };
         if (data.statusMessage) statusMessage = data.statusMessage;
-        sheetsSynced = Boolean(data.integrations?.sheetsSynced);
         whatsappNotified = Boolean(data.integrations?.whatsappNotified);
       }
     } catch {
-      // Firestore booking already committed safely; keep required status message
+      // Firestore reservation already committed safely; keep success confirmation
     }
 
     // 4. Persist to customer's local device Booking History

@@ -37,6 +37,27 @@ import {
   OperationType,
 } from './firebase';
 
+export type ReservationStatus = 'Pending' | 'Confirmed' | 'Cancelled';
+
+export interface FirestoreReservationRecord {
+  id: string;
+  bookingCode: string;
+  nama: string;
+  whatsapp: string;
+  tanggalReservasi: string;
+  jamReservasi: string;
+  layanan: string;
+  catatan: string;
+  status: ReservationStatus;
+  slotKey: string;
+  serviceId: ServiceId;
+  price: number;
+  durationMinutes: number;
+  instagram: string;
+  createdAtIso: string;
+  updatedAtIso: string;
+}
+
 function timestampToIso(value: unknown): string {
   if (value instanceof Timestamp) {
     return value.toDate().toISOString();
@@ -47,7 +68,11 @@ function timestampToIso(value: unknown): string {
   return new Date().toISOString();
 }
 
-export async function checkIsUserAdmin(uid: string, email: string | null, emailVerified: boolean): Promise<boolean> {
+export async function checkIsUserAdmin(
+  uid: string,
+  email: string | null,
+  emailVerified: boolean
+): Promise<boolean> {
   if (!emailVerified) return false;
   if (email && email.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase()) {
     return true;
@@ -159,6 +184,54 @@ export function subscribeCustomSlots(
   );
 }
 
+export function subscribeFirestoreReservations(
+  onData: (reservations: FirestoreReservationRecord[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const path = 'reservations';
+  const q = query(collection(db, path), orderBy('createdAt', 'desc'), limit(250));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const items: FirestoreReservationRecord[] = snapshot.docs.map((d) => {
+        const data = d.data();
+        const rawStatus = String(data.status ?? 'Pending');
+        const normalizedStatus: ReservationStatus =
+          rawStatus === 'Confirmed' || rawStatus === 'Cancelled' ? rawStatus : 'Pending';
+
+        return {
+          id: d.id,
+          bookingCode: String(data.bookingCode ?? ''),
+          nama: String(data.nama ?? ''),
+          whatsapp: String(data.whatsapp ?? ''),
+          tanggalReservasi: String(data.tanggalReservasi ?? ''),
+          jamReservasi: String(data.jamReservasi ?? ''),
+          layanan: String(data.layanan ?? ''),
+          catatan: String(data.catatan ?? ''),
+          status: normalizedStatus,
+          slotKey: String(data.slotKey ?? ''),
+          serviceId: (data.serviceId as ServiceId) ?? 'haircut',
+          price: Number(data.price ?? 75000),
+          durationMinutes: Number(data.durationMinutes ?? 45),
+          instagram: String(data.instagram ?? ''),
+          createdAtIso: timestampToIso(data.createdAt),
+          updatedAtIso: timestampToIso(data.updatedAt),
+        };
+      });
+      onData(items);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        if (onError && wrapped instanceof Error) {
+          onError(wrapped);
+        }
+      }
+    }
+  );
+}
+
 export function subscribeAdminBookings(
   onData: (bookings: BookingRecord[]) => void,
   onError?: (err: Error) => void
@@ -209,31 +282,31 @@ export async function createAtomicReservation(
   const service = getServiceById(input.serviceId);
   const slotKey = toSlotKey(input.date, input.time);
   const bookingCode = generateBookingCode(input.date);
-  const bookingId = `bkg_${slotKey}_${bookingCode.slice(-4).toLowerCase()}`;
+  const reservationId = `res_${slotKey}_${bookingCode.slice(-4).toLowerCase()}`;
 
-  const fullName = input.fullName.trim().slice(0, 80);
+  const nama = input.fullName.trim().slice(0, 80);
   const whatsapp = normalizeWhatsapp(input.whatsapp);
   const instagram = sanitizeInstagram(input.instagram);
-  const notes = input.notes.trim().slice(0, 300);
+  const catatan = input.notes.trim().slice(0, 300);
 
   const batch = writeBatch(db);
-  const bookingRef = doc(db, 'bookings', bookingId);
+  const reservationRef = doc(db, 'reservations', reservationId);
   const slotRef = doc(db, 'public_slots', slotKey);
 
-  batch.set(bookingRef, {
-    bookingCode,
-    fullName,
+  batch.set(reservationRef, {
+    nama,
     whatsapp,
-    instagram,
+    tanggalReservasi: input.date,
+    jamReservasi: input.time,
+    layanan: service.name,
+    catatan,
+    status: 'Pending',
+    slotKey,
+    bookingCode,
     serviceId: service.id,
-    serviceName: service.name,
     price: service.price,
     durationMinutes: service.durationMinutes,
-    date: input.date,
-    time: input.time,
-    slotKey,
-    notes,
-    status: 'Pending',
+    instagram,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   });
@@ -242,7 +315,7 @@ export async function createAtomicReservation(
     date: input.date,
     time: input.time,
     status: 'booked',
-    bookingId,
+    bookingId: reservationId,
     serviceId: service.id,
     updatedAt: serverTimestamp(),
   });
@@ -250,14 +323,14 @@ export async function createAtomicReservation(
   try {
     await batch.commit();
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, `bookings/${bookingId}`);
+    handleFirestoreError(error, OperationType.WRITE, `reservations/${reservationId}`);
   }
 
   const nowIso = new Date().toISOString();
   return {
-    id: bookingId,
+    id: reservationId,
     bookingCode,
-    fullName,
+    fullName: nama,
     whatsapp,
     instagram,
     serviceId: service.id,
@@ -267,11 +340,50 @@ export async function createAtomicReservation(
     date: input.date,
     time: input.time,
     slotKey,
-    notes,
+    notes: catatan,
     status: 'Pending',
     createdAtIso: nowIso,
     updatedAtIso: nowIso,
   };
+}
+
+export async function updateFirestoreReservationStatus(
+  reservation: FirestoreReservationRecord,
+  nextStatus: ReservationStatus
+): Promise<void> {
+  const resRef = doc(db, 'reservations', reservation.id);
+  const slotKey =
+    reservation.slotKey ||
+    toSlotKey(
+      reservation.tanggalReservasi,
+      reservation.jamReservasi.slice(0, 5)
+    );
+  const slotRef = doc(db, 'public_slots', slotKey);
+
+  try {
+    const batch = writeBatch(db);
+    batch.update(resRef, {
+      status: nextStatus,
+      updatedAt: serverTimestamp(),
+    });
+
+    if (nextStatus === 'Cancelled') {
+      batch.delete(slotRef);
+    } else if (reservation.status === 'Cancelled') {
+      batch.set(slotRef, {
+        date: reservation.tanggalReservasi,
+        time: reservation.jamReservasi.slice(0, 5),
+        status: 'booked',
+        bookingId: reservation.id,
+        serviceId: reservation.serviceId || 'haircut',
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `reservations/${reservation.id}`);
+  }
 }
 
 export async function adminUpdateBookingStatus(
@@ -288,7 +400,6 @@ export async function adminUpdateBookingStatus(
       updatedAt: serverTimestamp(),
     });
 
-    // If cancelled, release the public slot so another customer can reserve it
     if (newStatus === 'Cancelled') {
       batch.delete(slotRef);
     } else if (booking.status === 'Cancelled') {
@@ -411,7 +522,11 @@ export async function adminUnblockDate(date: string): Promise<void> {
   }
 }
 
-export async function adminToggleSlotBlock(date: string, time: string, currentlyBlocked: boolean): Promise<void> {
+export async function adminToggleSlotBlock(
+  date: string,
+  time: string,
+  currentlyBlocked: boolean
+): Promise<void> {
   const slotKey = toSlotKey(date, time);
   const path = `public_slots/${slotKey}`;
   try {

@@ -21,10 +21,12 @@ test('every collection in firebase-blueprint.json has an explicit match block', 
   }
 });
 
-test('PII collection /bookings restricts get, list, update, delete strictly to verified isAdmin()', () => {
+test('PII collections /reservations and /bookings restrict get, list, update, delete strictly to verified isAdmin()', () => {
   assert.ok(rules.includes('request.auth.token.email_verified == true'));
+  assert.ok(rules.includes('allow get: if isValidId(reservationId) && isAdmin();'));
   assert.ok(rules.includes('allow get: if isValidId(bookingId) && isAdmin();'));
   assert.ok(rules.includes('allow list: if isAdmin();'));
+  assert.ok(rules.includes('allow delete: if isValidId(reservationId) && isAdmin();'));
   assert.ok(rules.includes('allow delete: if isValidId(bookingId) && isAdmin();'));
 });
 
@@ -33,8 +35,9 @@ test('Dirty Dozen guards: status Pending on create, strict keys, atomicity, time
   assert.ok(rules.includes('data.keys().hasAll(['));
   assert.ok(rules.includes('data.keys().hasOnly(['));
   assert.ok(rules.includes('existsAfter(/databases/$(database)/documents/public_slots/$(incoming().slotKey))'));
+  assert.ok(rules.includes('existsAfter(/databases/$(database)/documents/reservations/$(incoming().bookingId))'));
   assert.ok(rules.includes('!exists(/databases/$(database)/documents/public_slots/$(incoming().slotKey))'));
-  assert.ok(rules.includes('!exists(/databases/$(database)/documents/blocked_dates/$(incoming().date))'));
+  assert.ok(rules.includes('!exists(/databases/$(database)/documents/blocked_dates/$(incoming().tanggalReservasi))'));
   assert.ok(rules.includes('incoming().createdAt == request.time'));
   assert.ok(rules.includes('incoming().updatedAt == request.time'));
   assert.ok(rules.includes('data.slotKey[11:13] == data.time[0:2]'));

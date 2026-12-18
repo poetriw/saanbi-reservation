@@ -1,8 +1,97 @@
 {
   "entities": {
+    "Reservation": {
+      "title": "Reservation",
+      "description": "Primary customer barber reservation stored in Firestore reservations collection.",
+      "type": "object",
+      "properties": {
+        "nama": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "whatsapp": {
+          "type": "string",
+          "minLength": 9,
+          "maxLength": 20,
+          "pattern": "^[0-9+\\-\\s]+$"
+        },
+        "tanggalReservasi": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "jamReservasi": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 12,
+          "pattern": "^\\d{2}:\\d{2}(\\sWITA)?$"
+        },
+        "layanan": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 80
+        },
+        "catatan": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Pending", "Confirmed", "Cancelled"]
+        },
+        "slotKey": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 16,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}_\\d{2}-\\d{2}$"
+        },
+        "bookingCode": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 24,
+          "pattern": "^SNB-[A-Z0-9\\-]+$"
+        },
+        "serviceId": {
+          "type": "string",
+          "enum": ["haircut", "delivery-haircut", "haircut-wash", "haircut-styling", "haircut-beard", "premium-package"]
+        },
+        "price": {
+          "type": "number"
+        },
+        "durationMinutes": {
+          "type": "number"
+        },
+        "instagram": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "nama",
+        "whatsapp",
+        "tanggalReservasi",
+        "jamReservasi",
+        "layanan",
+        "catatan",
+        "status",
+        "slotKey",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
     "Booking": {
       "title": "Booking",
-      "description": "Customer haircut reservation record containing private contact details and booking status.",
+      "description": "Legacy customer haircut reservation record containing private contact details and booking status.",
       "type": "object",
       "properties": {
         "bookingCode": {
@@ -28,7 +117,7 @@
         },
         "serviceId": {
           "type": "string",
-          "enum": ["haircut", "haircut-wash", "haircut-styling", "haircut-beard", "premium-package"]
+          "enum": ["haircut", "delivery-haircut", "haircut-wash", "haircut-styling", "haircut-beard", "premium-package"]
         },
         "serviceName": {
           "type": "string",
@@ -194,9 +283,13 @@
     }
   },
   "firestore": {
+    "/reservations/{reservationId}": {
+      "schema": { "$ref": "#/entities/Reservation" },
+      "description": "Primary private customer reservation records with Indonesian schema fields; admin-only read/update/delete, validated atomic create paired with public_slots."
+    },
     "/bookings/{bookingId}": {
       "schema": { "$ref": "#/entities/Booking" },
-      "description": "Private customer reservation documents containing PII; admin-only read/update/delete, public validated atomic create."
+      "description": "Legacy customer reservation documents containing PII; admin-only read/update/delete, public validated atomic create."
     },
     "/public_slots/{slotKey}": {
       "schema": { "$ref": "#/entities/PublicSlot" },

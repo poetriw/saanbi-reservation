@@ -1,9 +1,4 @@
 import type { ServerResponse } from 'node:http';
-import {
-  fetchWithTimeout,
-  isSafeGoogleAppsScriptUrl,
-  recordServerReservation,
-} from '../_lib/reservationStore.js';
 import { getClientIp, readJsonBody, sendJson, type VercelRequestLike } from '../_lib/vercelHelpers.js';
 
 const DEFAULT_ADMIN_WA = '0895335648351';
@@ -70,51 +65,10 @@ export default async function handler(req: VercelRequestLike, res: ServerRespons
     return;
   }
 
-  const timestamp = new Date().toISOString();
-  const formattedTime = `${time} WITA`;
-
-  recordServerReservation({
-    timestamp,
-    fullName,
-    whatsapp,
-    date,
-    time: formattedTime,
-    serviceName,
-    notes,
-    status: 'Pending',
-  });
-
-  const webhookUrl = (process.env.GOOGLE_SHEETS_WEBHOOK_URL || '').trim();
-  let sheetsSynced = false;
-  if (webhookUrl && isSafeGoogleAppsScriptUrl(webhookUrl)) {
-    try {
-      const sheetRes = await fetchWithTimeout(webhookUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          timestamp,
-          nama: fullName,
-          whatsapp,
-          tanggalReservasi: date,
-          jamReservasi: formattedTime,
-          layanan: serviceName,
-          catatan: notes,
-          status: 'Pending',
-        }),
-        redirect: 'follow',
-      });
-      sheetsSynced = sheetRes.ok;
-    } catch {
-      sheetsSynced = false;
-    }
-  }
-
   sendJson(res, 200, {
     ok: true,
-    statusMessage: 'Data berhasil disimpan dan konfirmasi telah dikirim',
+    statusMessage: 'Reservasi berhasil disimpan dan jadwal telah terkunci',
     integrations: {
-      sheetsConfigured: Boolean(webhookUrl && isSafeGoogleAppsScriptUrl(webhookUrl)),
-      sheetsSynced,
       whatsappConfigured: false,
       whatsappNotified: false,
       adminWhatsapp: (process.env.ADMIN_WHATSAPP_NUMBER || DEFAULT_ADMIN_WA).trim(),

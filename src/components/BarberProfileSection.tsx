@@ -1,5 +1,5 @@
 import React from 'react';
-import { Award, Clock, Instagram, MapPin, Phone, Scissors, ArrowRight } from 'lucide-react';
+import { Award, Clock, Instagram, MapPin, Scissors, ArrowRight, CalendarCheck } from 'lucide-react';
 import { motion } from 'motion/react';
 import { BARBER_PROFILE } from '../data/catalog';
 import type { ThemeMode } from '../hooks/useTheme';
@@ -145,15 +145,19 @@ export const BarberProfileSection: React.FC<BarberProfileSectionProps> = ({
               <div className="sm:col-span-2 luxury-card rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
                   <dt className="flex items-center gap-2 text-xs font-semibold text-[#243BFF] dark:text-[#8EA0FF]">
-                    <Phone className="h-4 w-4" aria-hidden="true" />
-                    Kontak WhatsApp Reservasi
+                    <CalendarCheck className="h-4 w-4" aria-hidden="true" />
+                    Reservasi &amp; Informasi Resmi
                   </dt>
-                  <dd className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-sm font-bold text-[#05060A] dark:text-white tabular-nums">
-                    <span>WhatsApp: {BARBER_PROFILE.displayPhone}</span>
-                    <span aria-hidden="true" className="text-black/25 dark:text-white/25">·</span>
-                    <span className="text-[#4F5565] dark:text-white/75 font-semibold">
-                      Direct: {BARBER_PROFILE.directPhone}
-                    </span>
+                  <dd className="mt-1.5 text-sm font-semibold text-[#05060A] dark:text-white">
+                    Formulir Reservasi Online · Instagram{' '}
+                    <a
+                      href={BARBER_PROFILE.instagramUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-[#243BFF] dark:text-[#8EA0FF] hover:underline"
+                    >
+                      {BARBER_PROFILE.handle}
+                    </a>
                   </dd>
                 </div>
 

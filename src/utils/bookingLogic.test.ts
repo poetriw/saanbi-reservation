@@ -82,7 +82,7 @@ test('validateReservationInput requires all fields including notes, WA format, a
       fullName: 'A',
       whatsapp: '123',
       instagram: '',
-      serviceId: 'haircut',
+      serviceId: 'haircut-wash',
       date: YESTERDAY,
       time: '14:00',
       notes: '',

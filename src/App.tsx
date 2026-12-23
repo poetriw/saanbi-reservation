@@ -71,7 +71,7 @@ export default function App() {
   // Booking selection shared between Schedule, Services, and Reservation Form
   const [selectedDate, setSelectedDate] = useState<string>(todayIso);
   const [selectedTime, setSelectedTime] = useState<string>('');
-  const [selectedServiceId, setSelectedServiceId] = useState<ServiceId>('haircut');
+  const [selectedServiceId, setSelectedServiceId] = useState<ServiceId>('haircut-wash');
 
   // Customer local booking history (device-local, zero PII exposure)
   const [customerHistory, setCustomerHistory] = useState<CustomerBookingHistoryItem[]>(() =>

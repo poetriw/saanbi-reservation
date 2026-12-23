@@ -1,5 +1,5 @@
 import React from 'react';
-import { Instagram, Phone } from 'lucide-react';
+import { Instagram } from 'lucide-react';
 import { BARBER_PROFILE } from '../data/catalog';
 import { PWAInstallButton } from './PWAControls';
 import { SaanbiLogo } from './SaanbiLogo';
@@ -62,11 +62,6 @@ export const Footer: React.FC<FooterProps> = ({ onNavigateHome }) => {
         <div className="mt-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs text-[#4A5164] dark:text-white/55">
           <p>© {new Date().getFullYear()} SAANBI BARBER RESERVATION. All rights reserved.</p>
           <div className="flex flex-wrap items-center gap-4 font-mono tabular-nums">
-            <span className="inline-flex items-center gap-1.5">
-              <Phone className="h-3.5 w-3.5 text-[#243BFF] dark:text-[#8EA0FF]" aria-hidden="true" />
-              {BARBER_PROFILE.displayPhone} · {BARBER_PROFILE.directPhone}
-            </span>
-            <span aria-hidden="true">·</span>
             <span>{BARBER_PROFILE.operatingHours}</span>
           </div>
         </div>

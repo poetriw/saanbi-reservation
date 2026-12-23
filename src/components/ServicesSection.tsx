@@ -12,8 +12,8 @@ interface ServicesSectionProps {
   onJumpToReservation: () => void;
 }
 
-const PRIMARY_TIER_IDS: ServiceId[] = ['haircut', 'premium-package', 'delivery-haircut'];
-const COMBO_TIER_IDS: ServiceId[] = ['haircut-wash', 'haircut-styling', 'haircut-beard'];
+const PRIMARY_TIER_IDS: ServiceId[] = ['haircut-wash', 'premium-package', 'delivery-haircut'];
+const COMBO_TIER_IDS: ServiceId[] = ['haircut-styling', 'haircut-beard'];
 
 const SHORT_CARD_TITLE: Record<ServiceId, string> = {
   haircut: 'Haircut Special',
@@ -172,10 +172,14 @@ export const ServicesSection: React.FC<ServicesSectionProps> = ({
           </p>
         </div>
 
-        {/* 3-Column Frosted Glass Pricing Cards */}
-        <div className="relative z-10 grid grid-cols-1 lg:grid-cols-3 gap-6 items-stretch">
+        {/* Frosted Glass Pricing Cards */}
+        <div
+          className={`relative z-10 grid grid-cols-1 gap-6 items-stretch ${
+            showComboPackages ? 'lg:grid-cols-2 max-w-[720px] mx-auto' : 'lg:grid-cols-3'
+          }`}
+        >
           {displayedServices.map((service, idx) => {
-            const isFeaturedRight = idx === 2;
+            const isFeaturedRight = !showComboPackages && idx === 2;
             const isSelected = selectedServiceId === service.id;
             const cardTitle = SHORT_CARD_TITLE[service.id];
             const compactPrice = formatCompactRupiah(service.price);
@@ -270,7 +274,7 @@ export const ServicesSection: React.FC<ServicesSectionProps> = ({
             >
               Paket Tambahan
               <span className="ml-2 text-xs text-[#4A5164] dark:text-white/50 font-mono">
-                {showComboPackages ? '(Wash · Styling · Beard)' : '(Utama & Delivery)'}
+                {showComboPackages ? '(Styling · Beard)' : '(Wash · Premium · Delivery)'}
               </span>
             </button>
           </div>

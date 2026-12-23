@@ -70,7 +70,6 @@ export const BARBER_PROFILE = {
   whatsappNumber: '62895335648351',
   adminWhatsappLocal: '0895335648351',
   displayPhone: '0895-3356-48351',
-  directPhone: '+62 899 6777 780',
   tagline: 'Precision Cuts. Effortless Booking.',
   specialization: 'Skin Fade, Executive Taper, Burst Mullet, Textured Scissor Cut & Private Delivery Haircut',
   experience: '7+ Tahun · Educator & Speaker Barber Rumble International Workshop',
@@ -107,23 +106,6 @@ export const DEFAULT_HOURLY_SLOTS: string[] = [
 ];
 
 export const BARBER_SERVICES: BarberService[] = [
-  {
-    id: 'haircut',
-    name: 'Haircut Special by @saannbi',
-    subtitle: 'Personal Precision Cut',
-    price: 75000,
-    durationMinutes: 45,
-    description: 'Layanan signature personal bersama Kapster SAANBI untuk potongan presisi dan proporsional setiap hari.',
-    includes: [
-      'Konsultasi gaya rambut & proporsi kepala',
-      'Precision scissor & clipper fade cut',
-      'Detail garis hairline & tengkuk razor',
-      'Finishing hair tonic & rapid blow-dry',
-      'Jadwal privat real-time khusus 1-on-1',
-    ],
-    featured: true,
-    setmoreOrigin: true,
-  },
   {
     id: 'delivery-haircut',
     name: 'Delivery Haircut',

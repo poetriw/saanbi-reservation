@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Ban,
   CheckCircle2,
@@ -61,8 +61,13 @@ export const AdminAvailabilityPanel: React.FC<AdminAvailabilityPanelProps> = ({
   onUpdateReservationStatus,
   updatingRowId,
 }) => {
-  const now = new Date();
-  const todayIso = formatLocalDateISO(now);
+  const [now, setNow] = useState<Date>(() => new Date());
+  const todayIso = useMemo(() => formatLocalDateISO(now), [now]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(new Date()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const [selectedDate, setSelectedDate] = useState<string>(todayIso);
   const [selectedBookedKey, setSelectedBookedKey] = useState<string | null>(null);

@@ -758,7 +758,7 @@ export const HiddenAdminPage: React.FC<HiddenAdminPageProps> = ({
                         data-testid={item.testId}
                         aria-current={active ? 'page' : undefined}
                         onClick={() => setActiveTab(item.id)}
-                        className={`flex items-center justify-between gap-2 rounded-2xl px-3 py-2.5 lg:px-3.5 text-left text-xs sm:text-[13px] font-semibold transition-all w-full ${
+                        className={`flex items-center justify-between gap-2 rounded-2xl px-3 py-2.5 lg:px-3.5 text-left text-xs sm:text-[13px] font-semibold transition-colors w-full ${
                           active
                             ? 'bg-[#1630E8] text-white cobalt-glow-subtle'
                             : 'text-[#4F5565] dark:text-white/75 hover:bg-black/5 dark:hover:bg-white/8 hover:text-[#05060A] dark:hover:text-white'
@@ -1044,32 +1044,16 @@ export const HiddenAdminPage: React.FC<HiddenAdminPageProps> = ({
                       </div>
                     ) : (
                       <div className="overflow-x-auto">
-                        <table className="w-full text-left border-collapse text-xs sm:text-sm">
+                        <table className="w-full text-left border-collapse text-xs sm:text-[13px]">
                           <thead>
                             <tr className="border-b border-black/10 dark:border-white/10 bg-[#F6F7F9] dark:bg-[#0B0C10] text-[11px] uppercase tracking-wider text-[#4F5565] dark:text-white/55">
-                              <th className="py-3.5 px-4 font-semibold whitespace-nowrap">
-                                Waktu Input
-                              </th>
-                              <th className="py-3.5 px-4 font-semibold whitespace-nowrap">Nama</th>
-                              <th className="py-3.5 px-4 font-semibold whitespace-nowrap">
-                                WhatsApp
-                              </th>
-                              <th className="py-3.5 px-4 font-semibold whitespace-nowrap">
-                                Tanggal
-                              </th>
-                              <th className="py-3.5 px-4 font-semibold whitespace-nowrap">Jam</th>
-                              <th className="py-3.5 px-4 font-semibold whitespace-nowrap">
-                                Layanan
-                              </th>
-                              <th className="py-3.5 px-4 font-semibold whitespace-nowrap">
-                                Catatan
-                              </th>
-                              <th className="py-3.5 px-4 font-semibold whitespace-nowrap">
-                                Status
-                              </th>
-                              <th className="py-3.5 px-4 font-semibold text-right whitespace-nowrap">
-                                Aksi
-                              </th>
+                              <th className="py-3 px-3 font-semibold whitespace-nowrap">Pelanggan</th>
+                              <th className="py-3 px-3 font-semibold whitespace-nowrap">WhatsApp</th>
+                              <th className="py-3 px-3 font-semibold whitespace-nowrap">Jadwal</th>
+                              <th className="py-3 px-3 font-semibold whitespace-nowrap">Layanan</th>
+                              <th className="py-3 px-3 font-semibold whitespace-nowrap">Catatan</th>
+                              <th className="py-3 px-3 font-semibold whitespace-nowrap">Status</th>
+                              <th className="py-3 px-3 font-semibold text-right whitespace-nowrap">Aksi</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-black/8 dark:divide-white/8">
@@ -1083,50 +1067,50 @@ export const HiddenAdminPage: React.FC<HiddenAdminPageProps> = ({
                                   data-testid={`reservation-row-${row.id}`}
                                   className="hover:bg-black/[0.02] dark:hover:bg-white/[0.025] transition-colors align-top"
                                 >
-                                  <td className="py-4 px-4 whitespace-nowrap font-mono text-[11px] text-[#4F5565] dark:text-white/60 tabular-nums">
-                                    {formatReservationTimestamp(row.createdAtIso)}
-                                  </td>
-
-                                  <td className="py-4 px-4 min-w-[140px]">
-                                    <p className="font-semibold text-[#05060A] dark:text-white">
+                                  <td className="py-3.5 px-3 min-w-[140px]">
+                                    <p className="font-semibold text-[#05060A] dark:text-white leading-snug">
                                       {row.nama}
                                     </p>
                                     {row.bookingCode && (
-                                      <p className="mt-0.5 font-mono text-[10px] text-[#4F5565] dark:text-white/45">
+                                      <p className="mt-0.5 font-mono text-[10px] text-[#4F5565] dark:text-white/50">
                                         {row.bookingCode}
                                       </p>
                                     )}
+                                    <p className="mt-0.5 font-mono text-[10px] text-[#4F5565] dark:text-white/45 tabular-nums whitespace-nowrap">
+                                      {formatReservationTimestamp(row.createdAtIso)}
+                                    </p>
                                   </td>
 
-                                  <td className="py-4 px-4 font-mono tabular-nums whitespace-nowrap">
+                                  <td className="py-3.5 px-3 font-mono tabular-nums whitespace-nowrap text-xs">
                                     <a
                                       href={toWaChatUrl(row.whatsapp)}
                                       target="_blank"
                                       rel="noopener noreferrer"
-                                      className="inline-flex items-center gap-1.5 text-[#243BFF] dark:text-[#8EA0FF] hover:underline font-medium"
+                                      className="inline-flex items-center gap-1 text-[#243BFF] dark:text-[#8EA0FF] hover:underline font-medium"
                                     >
-                                      <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                                      <MessageCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                                       {row.whatsapp}
                                     </a>
                                   </td>
 
-                                  <td className="py-4 px-4 whitespace-nowrap font-mono tabular-nums font-semibold text-[#05060A] dark:text-white">
-                                    {row.tanggalReservasi}
+                                  <td className="py-3.5 px-3 whitespace-nowrap font-mono tabular-nums text-xs">
+                                    <p className="font-semibold text-[#05060A] dark:text-white">
+                                      {row.tanggalReservasi}
+                                    </p>
+                                    <p className="mt-0.5 font-semibold text-[#243BFF] dark:text-[#8EA0FF]">
+                                      {row.jamReservasi} WITA
+                                    </p>
                                   </td>
 
-                                  <td className="py-4 px-4 whitespace-nowrap font-mono tabular-nums font-semibold text-[#243BFF] dark:text-[#8EA0FF]">
-                                    {row.jamReservasi} WITA
-                                  </td>
-
-                                  <td className="py-4 px-4 text-[#252832] dark:text-white/85 font-medium min-w-[140px]">
+                                  <td className="py-3.5 px-3 text-[#252832] dark:text-white/85 font-medium min-w-[120px]">
                                     {row.layanan}
                                   </td>
 
-                                  <td className="py-4 px-4 min-w-[180px] max-w-[260px] text-xs text-[#4F5565] dark:text-white/65">
+                                  <td className="py-3.5 px-3 max-w-[180px] text-xs text-[#4F5565] dark:text-white/65 break-words">
                                     {row.catatan || '-'}
                                   </td>
 
-                                  <td className="py-4 px-4 whitespace-nowrap">
+                                  <td className="py-3.5 px-3 whitespace-nowrap">
                                     <span
                                       data-testid={`status-badge-${row.id}`}
                                       className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${badge.classes}`}
@@ -1136,8 +1120,8 @@ export const HiddenAdminPage: React.FC<HiddenAdminPageProps> = ({
                                     </span>
                                   </td>
 
-                                  <td className="py-4 px-4 whitespace-nowrap text-right">
-                                    <div className="inline-flex items-center gap-1.5">
+                                  <td className="py-3.5 px-3 whitespace-nowrap text-right">
+                                    <div className="inline-flex items-center gap-1">
                                       {(
                                         ['Pending', 'Confirmed', 'Cancelled'] as const
                                       ).map((statusOption) => {
@@ -1150,7 +1134,7 @@ export const HiddenAdminPage: React.FC<HiddenAdminPageProps> = ({
                                             onClick={() =>
                                               void handleUpdateStatus(row, statusOption)
                                             }
-                                            className={`rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition-colors ${
+                                            className={`rounded-lg px-2 py-1 text-[11px] font-semibold transition-colors ${
                                               isCurrent
                                                 ? 'bg-[#05060A] text-white dark:bg-white dark:text-[#05060A] cursor-default'
                                                 : 'border border-black/12 dark:border-white/15 bg-white dark:bg-[#101217] text-[#4F5565] dark:text-white/75 hover:border-[#243BFF] hover:text-[#243BFF] dark:hover:border-white dark:hover:text-white disabled:opacity-50'

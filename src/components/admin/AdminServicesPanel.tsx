@@ -140,11 +140,11 @@ export const AdminServicesPanel: React.FC<AdminServicesPanelProps> = ({
       {/* Header Bar */}
       <div className="luxury-card rounded-3xl p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h2 className="font-display text-lg sm:text-xl font-bold text-[#05060A] dark:text-white">
-            Daftar Layanan &amp; Harga
-          </h2>
-          <p className="mt-0.5 text-xs sm:text-sm text-[#4F5565] dark:text-white/60">
-            Perubahan layanan langsung tersinkronisasi ke halaman Pricing, Jadwal, dan Form Reservasi pelanggan.
+          <p className="text-sm font-semibold text-[#05060A] dark:text-white">
+            {services.length} Layanan Aktif
+          </p>
+          <p className="mt-0.5 text-xs text-[#4F5565] dark:text-white/60">
+            Perubahan langsung tersinkronisasi ke halaman Pricing, Jadwal, dan Form Reservasi pelanggan.
           </p>
         </div>
 

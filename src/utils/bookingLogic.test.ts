@@ -31,7 +31,7 @@ test('isPastDate rejects earlier dates and allows today or future', () => {
 });
 
 test('isValidIndonesianWhatsApp validates 08, +628, and 628 formats strictly', () => {
-  assert.equal(isValidIndonesianWhatsApp('0895335648351'), true);
+  assert.equal(isValidIndonesianWhatsApp('089653392237'), true);
   assert.equal(isValidIndonesianWhatsApp('+62 812-3456-7890'), true);
   assert.equal(isValidIndonesianWhatsApp('6285712345678'), true);
   assert.equal(isValidIndonesianWhatsApp('0215551234'), false);
@@ -161,7 +161,7 @@ test('buildAdminNotificationMessage matches exact 📌 RESERVASI BARU format', (
   assert.ok(msg.includes('Mohon segera konfirmasi pelanggan.'));
 });
 
-test('buildWhatsAppMessage and URL target admin 62895335648351', () => {
+test('buildWhatsAppMessage and URL target admin 6289653392237', () => {
   const msg = buildWhatsAppMessage({
     fullName: 'Budi Santoso',
     whatsapp: '081234567890',
@@ -180,7 +180,7 @@ test('buildWhatsAppMessage and URL target admin 62895335648351', () => {
     date: '2026-12-15',
     time: '15:00',
   });
-  assert.ok(url.startsWith('https://wa.me/62895335648351?text='));
+  assert.ok(url.startsWith('https://wa.me/6289653392237?text='));
 });
 
 test('computeBookingAnalytics calculates status counts, revenue excluding cancelled, and chart series', () => {

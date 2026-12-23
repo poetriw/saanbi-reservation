@@ -36,7 +36,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT || 3000);
-const DEFAULT_ADMIN_WA = '0895335648351';
+const DEFAULT_ADMIN_WA = '089653392237';
 
 // Simple in-memory rate limiter for reservation notification endpoint
 const rateBucket = new Map<string, { count: number; resetAt: number }>();

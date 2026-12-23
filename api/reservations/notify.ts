@@ -1,7 +1,7 @@
 import type { ServerResponse } from 'node:http';
 import { getClientIp, readJsonBody, sendJson, type VercelRequestLike } from '../_lib/vercelHelpers.js';
 
-const DEFAULT_ADMIN_WA = '0895335648351';
+const DEFAULT_ADMIN_WA = '089653392237';
 const rateBucket = new Map<string, { count: number; resetAt: number }>();
 
 function isRateLimited(ip: string): boolean {

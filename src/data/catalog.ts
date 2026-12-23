@@ -1,9 +1,6 @@
-export type ServiceId =
-  | 'delivery-haircut'
-  | 'haircut-wash'
-  | 'haircut-styling'
-  | 'haircut-beard'
-  | 'premium-package';
+export type ServiceId = string;
+
+export type ServiceTier = 'primary' | 'combo';
 
 export interface BarberService {
   id: ServiceId;
@@ -13,6 +10,7 @@ export interface BarberService {
   durationMinutes: number;
   description: string;
   includes: string[];
+  tier?: ServiceTier;
   featured?: boolean;
   setmoreOrigin?: boolean;
 }
@@ -111,6 +109,7 @@ export const BARBER_SERVICES: BarberService[] = [
     subtitle: 'Home Service Makassar',
     price: 300000,
     durationMinutes: 90,
+    tier: 'primary',
     description: 'Sesi potong rambut VIP langsung di rumah, hotel, atau kantor Anda bersama Isranbi Takdir.',
     includes: [
       'Kunjungan privat ke lokasi area Makassar',
@@ -127,6 +126,7 @@ export const BARBER_SERVICES: BarberService[] = [
     subtitle: 'Cut & Scalp Refresh',
     price: 95000,
     durationMinutes: 50,
+    tier: 'primary',
     description: 'Potongan presisi dilanjutkan keramas menyegarkan dengan pijat kulit kepala ringan.',
     includes: [
       'Konsultasi bentuk kepala & arah tumbuh',
@@ -142,6 +142,7 @@ export const BARBER_SERVICES: BarberService[] = [
     subtitle: 'Texture & Blow-Dry',
     price: 110000,
     durationMinutes: 60,
+    tier: 'combo',
     description: 'Potongan terukur dengan blow-dry tekstur terarah dan produk styling premium.',
     includes: [
       'Konsultasi gaya editorial & harian',
@@ -157,6 +158,7 @@ export const BARBER_SERVICES: BarberService[] = [
     subtitle: 'Cut & Beard Sculpting',
     price: 125000,
     durationMinutes: 60,
+    tier: 'combo',
     description: 'Perpaduan potongan rambut presisi dan perapian jenggot simetris dengan handuk hangat.',
     includes: [
       'Konsultasi proporsi rambut & rahang',
@@ -172,6 +174,7 @@ export const BARBER_SERVICES: BarberService[] = [
     subtitle: 'Complete Grooming Ritual',
     price: 165000,
     durationMinutes: 75,
+    tier: 'primary',
     description: 'Pengalaman grooming terlengkap bersama Kapster SAANBI untuk tampilan maksimal tanpa kompromi.',
     includes: [
       'Full consultation & precision signature cut',
@@ -183,6 +186,7 @@ export const BARBER_SERVICES: BarberService[] = [
   },
 ];
 
-export function getServiceById(id: string): BarberService {
-  return BARBER_SERVICES.find((s) => s.id === id) ?? BARBER_SERVICES[0];
+export function getServiceById(id: string, services: BarberService[] = BARBER_SERVICES): BarberService {
+  const list = services.length > 0 ? services : BARBER_SERVICES;
+  return list.find((s) => s.id === id) ?? list[0];
 }

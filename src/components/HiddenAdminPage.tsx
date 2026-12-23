@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   CalendarClock,
   CalendarDays,
+  CalendarOff,
   CheckCircle2,
   Clock3,
   Database,
@@ -14,6 +15,7 @@ import {
   MessageCircle,
   Moon,
   RefreshCw,
+  Scissors,
   Search,
   ShieldAlert,
   ShieldCheck,
@@ -22,13 +24,26 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
+import type {
+  BarberService,
+  BlockedDateRecord,
+  CustomSlotRecord,
+  PublicSlotRecord,
+} from '../data/catalog';
 import type { ThemeMode } from '../hooks/useTheme';
 import {
   ApiRequestError,
+  createAdminService,
+  deleteAdminService,
   fetchAdminReservations,
+  fetchAdminSchedule,
+  mutateAdminSchedule,
   updateAdminReservationStatus,
+  updateAdminService,
+  type AdminSchedulePayload,
   type ReservationRecord,
   type ReservationStatus,
+  type ServiceMutationPayload,
 } from '../lib/reservationsApi';
 import {
   filterReservations,
@@ -36,6 +51,8 @@ import {
   groupReservationsByDateAndTime,
 } from '../utils/adminSchedule';
 import { formatIndonesianDate, formatLocalDateISO } from '../utils/bookingLogic';
+import { AdminAvailabilityPanel } from './admin/AdminAvailabilityPanel';
+import { AdminServicesPanel } from './admin/AdminServicesPanel';
 import { SaanbiLogo } from './SaanbiLogo';
 
 interface AdminCheckResponse {
@@ -53,7 +70,7 @@ interface HiddenAdminPageProps {
   onBackToPublic: () => void;
 }
 
-type DashboardTab = 'table' | 'schedule';
+type DashboardTab = 'table' | 'schedule' | 'availability' | 'services';
 
 function toWaChatUrl(rawPhone: string): string {
   const digits = rawPhone.replace(/\D/g, '');
@@ -123,9 +140,15 @@ export const HiddenAdminPage: React.FC<HiddenAdminPageProps> = ({
   const [authSubmitting, setAuthSubmitting] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
 
-  // PostgreSQL reservations state
+  // PostgreSQL reservations, schedule & services state
   const [loadingRows, setLoadingRows] = useState(false);
   const [reservations, setReservations] = useState<ReservationRecord[]>([]);
+  const [publicSlots, setPublicSlots] = useState<PublicSlotRecord[]>([]);
+  const [blockedDates, setBlockedDates] = useState<BlockedDateRecord[]>([]);
+  const [customSlots, setCustomSlots] = useState<CustomSlotRecord[]>([]);
+  const [services, setServices] = useState<BarberService[]>([]);
+  const [mutatingSchedule, setMutatingSchedule] = useState(false);
+  const [mutatingServices, setMutatingServices] = useState(false);
   const [dbUnconfigured, setDbUnconfigured] = useState(false);
   const [dashboardError, setDashboardError] = useState<string | null>(null);
   const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(null);
@@ -197,14 +220,21 @@ export const HiddenAdminPage: React.FC<HiddenAdminPageProps> = ({
     void verifySession();
   }, [verifySession]);
 
-  const loadReservations = useCallback(async (silent = false) => {
+  const loadDashboardData = useCallback(async (silent = false) => {
     if (!silent) {
       setLoadingRows(true);
     }
     setDashboardError(null);
     try {
-      const rows = await fetchAdminReservations();
+      const [rows, sched] = await Promise.all([
+        fetchAdminReservations(),
+        fetchAdminSchedule(),
+      ]);
       setReservations(rows);
+      setPublicSlots(sched.publicSlots);
+      setBlockedDates(sched.blockedDates);
+      setCustomSlots(sched.customSlots);
+      setServices(sched.services);
       setDbUnconfigured(false);
       setLastSyncedAt(Date.now());
     } catch (err) {
@@ -222,7 +252,7 @@ export const HiddenAdminPage: React.FC<HiddenAdminPageProps> = ({
         }
         setDashboardError(err.message);
       } else {
-        setDashboardError('Gagal memuat data reservasi dari PostgreSQL.');
+        setDashboardError('Gagal memuat data dari PostgreSQL.');
       }
     } finally {
       if (!silent) {
@@ -231,23 +261,27 @@ export const HiddenAdminPage: React.FC<HiddenAdminPageProps> = ({
     }
   }, []);
 
-  // Load reservations immediately after ADMIN_PASSWORD session is active + periodic sync
+  // Load dashboard immediately after ADMIN_PASSWORD session is active + periodic sync
   useEffect(() => {
     if (!authenticated) {
       setReservations([]);
+      setPublicSlots([]);
+      setBlockedDates([]);
+      setCustomSlots([]);
+      setServices([]);
       setDbUnconfigured(false);
       setLoadingRows(false);
       return;
     }
 
-    void loadReservations(false);
+    void loadDashboardData(false);
 
     const timer = window.setInterval(() => {
-      void loadReservations(true);
+      void loadDashboardData(true);
     }, 30_000);
 
     return () => window.clearInterval(timer);
-  }, [authenticated, loadReservations]);
+  }, [authenticated, loadDashboardData]);
 
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -364,6 +398,16 @@ export const HiddenAdminPage: React.FC<HiddenAdminPageProps> = ({
       setReservations((prev) =>
         prev.map((item) => (item.id === updated.id ? updated : item))
       );
+      // Sync schedule slots whenever reservation status changes (e.g. Cancelled <-> active)
+      try {
+        const sched = await fetchAdminSchedule();
+        setPublicSlots(sched.publicSlots);
+        setBlockedDates(sched.blockedDates);
+        setCustomSlots(sched.customSlots);
+        setServices(sched.services);
+      } catch {
+        // Non-fatal: periodic poll reconciles schedule
+      }
       setLastSyncedAt(Date.now());
     } catch (err) {
       if (err instanceof ApiRequestError) {
@@ -378,6 +422,85 @@ export const HiddenAdminPage: React.FC<HiddenAdminPageProps> = ({
       }
     } finally {
       setUpdatingRowId(null);
+    }
+  };
+
+  const handleMutateSchedule = async (payload: AdminSchedulePayload) => {
+    setMutatingSchedule(true);
+    setDashboardError(null);
+    try {
+      const sched = await mutateAdminSchedule(payload);
+      setPublicSlots(sched.publicSlots);
+      setBlockedDates(sched.blockedDates);
+      setCustomSlots(sched.customSlots);
+      setServices(sched.services);
+      setLastSyncedAt(Date.now());
+    } catch (err) {
+      if (err instanceof ApiRequestError && err.status === 401) {
+        setAuthenticated(false);
+        setAuthError('Sesi admin sudah berakhir. Silakan masuk kembali.');
+        return;
+      }
+      setDashboardError(err instanceof Error ? err.message : 'Gagal memperbarui jadwal ketersediaan.');
+    } finally {
+      setMutatingSchedule(false);
+    }
+  };
+
+  const handleCreateService = async (payload: ServiceMutationPayload) => {
+    setMutatingServices(true);
+    setDashboardError(null);
+    try {
+      const next = await createAdminService(payload);
+      setServices(next);
+      setLastSyncedAt(Date.now());
+    } catch (err) {
+      if (err instanceof ApiRequestError && err.status === 401) {
+        setAuthenticated(false);
+        setAuthError('Sesi admin sudah berakhir. Silakan masuk kembali.');
+        return;
+      }
+      throw err;
+    } finally {
+      setMutatingServices(false);
+    }
+  };
+
+  const handleUpdateService = async (id: string, payload: ServiceMutationPayload) => {
+    setMutatingServices(true);
+    setDashboardError(null);
+    try {
+      const next = await updateAdminService(id, payload);
+      setServices(next);
+      setLastSyncedAt(Date.now());
+    } catch (err) {
+      if (err instanceof ApiRequestError && err.status === 401) {
+        setAuthenticated(false);
+        setAuthError('Sesi admin sudah berakhir. Silakan masuk kembali.');
+        return;
+      }
+      throw err;
+    } finally {
+      setMutatingServices(false);
+    }
+  };
+
+  const handleDeleteService = async (id: string) => {
+    setMutatingServices(true);
+    setDashboardError(null);
+    try {
+      const next = await deleteAdminService(id);
+      setServices(next);
+      setLastSyncedAt(Date.now());
+    } catch (err) {
+      if (err instanceof ApiRequestError && err.status === 401) {
+        setAuthenticated(false);
+        setAuthError('Sesi admin sudah berakhir. Silakan masuk kembali.');
+        return;
+      }
+      throw err;
+    } finally {
+      setMutatingServices(false);
     }
   };
 
@@ -409,16 +532,16 @@ export const HiddenAdminPage: React.FC<HiddenAdminPageProps> = ({
     <div className="min-h-screen bg-white text-[#05060A] dark:bg-black dark:text-white flex flex-col transition-colors duration-300">
       {/* Minimal Top Bar without public nav noise */}
       <header className="sticky top-0 z-30 h-16 border-b border-black/10 dark:border-white/10 bg-white/90 dark:bg-black/90 backdrop-blur-xl">
-        <div className="mx-auto flex h-full max-w-[1280px] items-center justify-between gap-4 px-4 sm:px-6">
+        <div className="mx-auto flex h-full max-w-[1400px] items-center justify-between gap-4 px-4 sm:px-6">
           <div className="flex items-center gap-3">
             <span className="inline-flex h-8 w-8 items-center justify-center text-[#05060A] dark:text-white">
               <SaanbiLogo className="h-8 w-8" />
             </span>
             <div className="leading-tight">
-              <p className="font-display text-sm sm:text-base font-extrabold tracking-tight">
+              <p className="font-display text-sm sm:text-base font-extrabold tracking-tight whitespace-nowrap">
                 SAANBI PANEL
               </p>
-              <p className="font-mono text-[11px] text-[#4F5565] dark:text-white/55">
+              <p className="hidden sm:block font-mono text-[11px] text-[#4F5565] dark:text-white/55">
                 Manajemen Reservasi PostgreSQL
               </p>
             </div>
@@ -458,7 +581,7 @@ export const HiddenAdminPage: React.FC<HiddenAdminPageProps> = ({
         </div>
       </header>
 
-      <main className="flex-1 mx-auto w-full max-w-[1280px] px-4 sm:px-6 py-8 sm:py-12">
+      <main className="flex-1 mx-auto w-full max-w-[1400px] px-4 sm:px-6 py-6 sm:py-10">
         {checkingSession ? (
           <div className="mx-auto max-w-md py-20 text-center">
             <div className="mx-auto h-10 w-10 animate-spin rounded-full border-2 border-[#243BFF] border-t-transparent" />
@@ -581,187 +704,248 @@ export const HiddenAdminPage: React.FC<HiddenAdminPageProps> = ({
             </div>
           </div>
         ) : (
-          /* ======================== AUTHENTICATED DASHBOARD ======================== */
-          <div className="space-y-7" data-testid="admin-dashboard-view">
-            {/* Heading & Sync Controls */}
-            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#243BFF] dark:text-[#8EA0FF]">
-                  Dashboard Reservasi · @saannbi
+          /* ======================== AUTHENTICATED DASHBOARD WITH LEFT SIDEBAR ======================== */
+          <div className="flex flex-col lg:flex-row gap-6 lg:gap-8 items-start" data-testid="admin-dashboard-view">
+            {/* Left Sidebar Navigation (Desktop) & Horizontal Scroll Nav (Mobile) */}
+            <aside className="w-full lg:w-64 shrink-0 lg:sticky lg:top-24 space-y-4">
+              <div className="luxury-card rounded-3xl p-3 lg:p-4">
+                <p className="hidden lg:block px-3 pb-2.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-[#4F5565] dark:text-white/50">
+                  Menu Kelola
                 </p>
-                <h1 className="mt-1 font-display text-2xl sm:text-3xl font-extrabold tracking-tight text-[#05060A] dark:text-white">
-                  Kelola Reservasi Pelanggan
-                </h1>
-                <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs sm:text-sm text-[#4F5565] dark:text-white/60">
-                  <span className="inline-flex items-center gap-1.5 font-semibold text-[#05060A] dark:text-white">
-                    <Database className="h-3.5 w-3.5 text-[#243BFF] dark:text-[#8EA0FF]" aria-hidden="true" />
+
+                <nav
+                  aria-label="Navigasi kelola admin"
+                  className="grid grid-cols-2 gap-1.5 lg:flex lg:flex-col"
+                >
+                  {(
+                    [
+                      {
+                        id: 'table' as const,
+                        label: 'Tabel Reservasi',
+                        icon: Table2,
+                        count: reservations.length,
+                        testId: 'tab-table-view',
+                      },
+                      {
+                        id: 'schedule' as const,
+                        label: 'Jadwal Booking',
+                        icon: CalendarDays,
+                        count: groupedSchedule.length,
+                        testId: 'tab-schedule-view',
+                      },
+                      {
+                        id: 'availability' as const,
+                        label: 'Ketersediaan',
+                        icon: CalendarOff,
+                        count: blockedDates.length,
+                        testId: 'tab-availability-view',
+                      },
+                      {
+                        id: 'services' as const,
+                        label: 'Kelola Layanan',
+                        icon: Scissors,
+                        count: services.length,
+                        testId: 'tab-services-view',
+                      },
+                    ] as const
+                  ).map((item) => {
+                    const active = activeTab === item.id;
+                    const Icon = item.icon;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        data-testid={item.testId}
+                        aria-current={active ? 'page' : undefined}
+                        onClick={() => setActiveTab(item.id)}
+                        className={`flex items-center justify-between gap-2 rounded-2xl px-3 py-2.5 lg:px-3.5 text-left text-xs sm:text-[13px] font-semibold transition-all w-full ${
+                          active
+                            ? 'bg-[#1630E8] text-white cobalt-glow-subtle'
+                            : 'text-[#4F5565] dark:text-white/75 hover:bg-black/5 dark:hover:bg-white/8 hover:text-[#05060A] dark:hover:text-white'
+                        }`}
+                      >
+                        <span className="flex items-center gap-2 min-w-0">
+                          <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                          <span className="truncate">{item.label}</span>
+                        </span>
+                        <span
+                          className={`font-mono text-[11px] tabular-nums px-2 py-0.5 rounded-full shrink-0 ${
+                            active
+                              ? 'bg-white/20 text-white'
+                              : 'bg-black/6 dark:bg-white/10 text-[#4F5565] dark:text-white/60'
+                          }`}
+                        >
+                          {item.count}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </nav>
+
+                <div className="hidden lg:block mt-4 pt-4 border-t border-black/8 dark:border-white/10 px-3 space-y-1 text-[11px] text-[#4F5565] dark:text-white/50">
+                  <p className="inline-flex items-center gap-1.5 font-semibold text-[#05060A] dark:text-white/85">
+                    <Database className="h-3.5 w-3.5 text-[#1630E8] dark:text-[#8EA0FF]" aria-hidden="true" />
                     PostgreSQL Server
-                  </span>
-                  {expiresAt ? <span>· Sesi aktif hingga {formatExpiry(expiresAt)}</span> : null}
-                  {lastSyncedAt ? <span>· Diperbarui {formatExpiry(lastSyncedAt)}</span> : null}
-                  {authSource === 'runtime_claimed' ? <span>· Mode pratinjau</span> : null}
-                </p>
-              </div>
-
-              <button
-                type="button"
-                disabled={loadingRows}
-                onClick={() => void loadReservations(false)}
-                className="inline-flex items-center gap-2 self-start sm:self-auto rounded-full border border-black/14 dark:border-white/15 bg-white dark:bg-[#0B0C10] px-4 py-2 text-xs font-semibold text-[#05060A] dark:text-white hover:border-[#243BFF] dark:hover:border-white disabled:opacity-60 transition-colors"
-              >
-                <RefreshCw
-                  className={`h-3.5 w-3.5 ${loadingRows ? 'animate-spin' : ''}`}
-                  aria-hidden="true"
-                />
-                <span>Muat Ulang</span>
-              </button>
-            </div>
-
-            {dbUnconfigured ? (
-              /* ======================== POSTGRESQL CONNECTION NOTICE ======================== */
-              <div
-                data-testid="postgres-unconfigured-card"
-                className="luxury-card rounded-3xl p-6 sm:p-8 max-w-2xl"
-              >
-                <div className="flex items-start gap-4">
-                  <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#243BFF]/12 text-[#243BFF] dark:bg-[#243BFF]/20 dark:text-[#8EA0FF]">
-                    <ShieldAlert className="h-5 w-5" aria-hidden="true" />
-                  </span>
-                  <div className="flex-1">
-                    <h2 className="font-display text-lg sm:text-xl font-bold text-[#05060A] dark:text-white">
-                      Database PostgreSQL Belum Terhubung
-                    </h2>
-                    <p className="mt-1.5 text-xs sm:text-sm text-[#4F5565] dark:text-white/65 leading-relaxed">
-                      Tambahkan variabel lingkungan{' '}
-                      <code className="font-mono font-semibold text-[#05060A] dark:text-white">
-                        POSTGRES_URL
-                      </code>{' '}
-                      atau{' '}
-                      <code className="font-mono font-semibold text-[#05060A] dark:text-white">
-                        DATABASE_URL
-                      </code>{' '}
-                      (dari Neon atau Supabase di menu Storage Vercel), lalu redeploy. Tabel reservasi dan jadwal akan dibuat otomatis pada koneksi pertama.
-                    </p>
-                  </div>
+                  </p>
+                  {expiresAt ? <p>Sesi aktif hingga {formatExpiry(expiresAt)}</p> : null}
+                  {lastSyncedAt ? <p>Diperbarui {formatExpiry(lastSyncedAt)}</p> : null}
+                  {authSource === 'runtime_claimed' ? <p>Mode pratinjau</p> : null}
                 </div>
               </div>
-            ) : (
-              <>
-                {/* Summary KPI Cards */}
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  <div className="luxury-card rounded-2xl p-5">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-semibold text-[#4F5565] dark:text-white/60">
-                        Total Reservasi
-                      </span>
-                      <CalendarClock
-                        className="h-4 w-4 text-[#243BFF] dark:text-[#8EA0FF]"
-                        aria-hidden="true"
-                      />
-                    </div>
-                    <p
-                      data-testid="kpi-total"
-                      className="mt-2 font-display text-3xl font-extrabold text-[#05060A] dark:text-white tabular-nums"
-                    >
-                      {metrics.total}
-                    </p>
-                    <p className="mt-1 text-[11px] text-[#4F5565] dark:text-white/50">
-                      {metrics.cancelled} dibatalkan
-                    </p>
-                  </div>
+            </aside>
 
-                  <div className="luxury-card rounded-2xl p-5">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-semibold text-[#4F5565] dark:text-white/60">
-                        Menunggu Konfirmasi
-                      </span>
-                      <Clock3 className="h-4 w-4 text-amber-500" aria-hidden="true" />
-                    </div>
-                    <p
-                      data-testid="kpi-pending"
-                      className="mt-2 font-display text-3xl font-extrabold text-amber-600 dark:text-amber-400 tabular-nums"
-                    >
-                      {metrics.pending}
-                    </p>
-                    <p className="mt-1 text-[11px] text-[#4F5565] dark:text-white/50">
-                      Status Pending
-                    </p>
-                  </div>
-
-                  <div className="luxury-card rounded-2xl p-5">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-semibold text-[#4F5565] dark:text-white/60">
-                        Dikonfirmasi / Selesai
-                      </span>
-                      <CheckCircle2 className="h-4 w-4 text-emerald-500" aria-hidden="true" />
-                    </div>
-                    <p
-                      data-testid="kpi-confirmed"
-                      className="mt-2 font-display text-3xl font-extrabold text-emerald-600 dark:text-emerald-400 tabular-nums"
-                    >
-                      {metrics.confirmed}
-                    </p>
-                    <p className="mt-1 text-[11px] text-[#4F5565] dark:text-white/50">
-                      Status Confirmed
-                    </p>
-                  </div>
+            {/* Right Main Content Column */}
+            <div className="flex-1 min-w-0 w-full space-y-6">
+              {/* Heading & Sync Controls */}
+              <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#1630E8] dark:text-[#8EA0FF]">
+                    Dashboard Admin · @saannbi
+                  </p>
+                  <h1 className="mt-1 font-display text-2xl sm:text-3xl font-extrabold tracking-tight text-[#05060A] dark:text-white">
+                    {activeTab === 'table'
+                      ? 'Kelola Reservasi Pelanggan'
+                      : activeTab === 'schedule'
+                        ? 'Jadwal Booking Pelanggan'
+                        : activeTab === 'availability'
+                          ? 'Kelola Ketersediaan Kapster'
+                          : 'Kelola Layanan & Harga'}
+                  </h1>
+                  <p className="mt-1 text-xs sm:text-sm text-[#4F5565] dark:text-white/60">
+                    {activeTab === 'table'
+                      ? 'Pantau dan konfirmasi semua reservasi pelanggan yang masuk.'
+                      : activeTab === 'schedule'
+                        ? 'Lihat ringkasan reservasi pelanggan yang dikelompokkan per tanggal dan jam.'
+                        : activeTab === 'availability'
+                          ? 'Blokir atau buka slot jam, tutup tanggal libur, atau tambahkan jam ekstra untuk kapster.'
+                          : 'Tambah, ubah, atau hapus layanan yang tampil pada halaman publik pelanggan.'}
+                  </p>
                 </div>
 
-                {dashboardError && (
-                  <div
-                    role="alert"
-                    className="flex items-start gap-3 rounded-2xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-sm text-rose-700 dark:text-rose-300"
-                  >
-                    <XCircle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
-                    <span>{dashboardError}</span>
-                  </div>
-                )}
+                <button
+                  type="button"
+                  disabled={loadingRows}
+                  onClick={() => void loadDashboardData(false)}
+                  className="inline-flex items-center gap-2 self-start sm:self-auto rounded-full border border-black/14 dark:border-white/15 bg-white dark:bg-[#0B0C10] px-4 py-2 text-xs font-semibold text-[#05060A] dark:text-white hover:border-[#1630E8] dark:hover:border-white disabled:opacity-60 transition-colors shrink-0"
+                >
+                  <RefreshCw
+                    className={`h-3.5 w-3.5 ${loadingRows ? 'animate-spin' : ''}`}
+                    aria-hidden="true"
+                  />
+                  <span>Muat Ulang</span>
+                </button>
+              </div>
 
-                {/* View Tabs + Search / Date / Status Filter Toolbar */}
-                <div className="space-y-4">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              {dbUnconfigured ? (
+                /* ======================== POSTGRESQL CONNECTION NOTICE ======================== */
+                <div
+                  data-testid="postgres-unconfigured-card"
+                  className="luxury-card rounded-3xl p-6 sm:p-8 max-w-2xl"
+                >
+                  <div className="flex items-start gap-4">
+                    <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#1630E8]/12 text-[#1630E8] dark:bg-[#1630E8]/20 dark:text-[#8EA0FF]">
+                      <ShieldAlert className="h-5 w-5" aria-hidden="true" />
+                    </span>
+                    <div className="flex-1">
+                      <h2 className="font-display text-lg sm:text-xl font-bold text-[#05060A] dark:text-white">
+                        Database PostgreSQL Belum Terhubung
+                      </h2>
+                      <p className="mt-1.5 text-xs sm:text-sm text-[#4F5565] dark:text-white/65 leading-relaxed">
+                        Tambahkan variabel lingkungan{' '}
+                        <code className="font-mono font-semibold text-[#05060A] dark:text-white">
+                          POSTGRES_URL
+                        </code>{' '}
+                        atau{' '}
+                        <code className="font-mono font-semibold text-[#05060A] dark:text-white">
+                          DATABASE_URL
+                        </code>{' '}
+                        (dari Neon atau Supabase di menu Storage Vercel), lalu redeploy. Tabel reservasi, jadwal, dan layanan akan dibuat otomatis pada koneksi pertama.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  {/* Summary KPI Cards (shown on reservation views) */}
+                  {(activeTab === 'table' || activeTab === 'schedule') && (
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                      <div className="luxury-card rounded-2xl p-5">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-semibold text-[#4F5565] dark:text-white/60">
+                            Total Reservasi
+                          </span>
+                          <CalendarClock
+                            className="h-4 w-4 text-[#1630E8] dark:text-[#8EA0FF]"
+                            aria-hidden="true"
+                          />
+                        </div>
+                        <p
+                          data-testid="kpi-total"
+                          className="mt-2 font-display text-3xl font-extrabold text-[#05060A] dark:text-white tabular-nums"
+                        >
+                          {metrics.total}
+                        </p>
+                        <p className="mt-1 text-[11px] text-[#4F5565] dark:text-white/50">
+                          {metrics.cancelled} dibatalkan
+                        </p>
+                      </div>
+
+                      <div className="luxury-card rounded-2xl p-5">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-semibold text-[#4F5565] dark:text-white/60">
+                            Menunggu Konfirmasi
+                          </span>
+                          <Clock3 className="h-4 w-4 text-amber-500" aria-hidden="true" />
+                        </div>
+                        <p
+                          data-testid="kpi-pending"
+                          className="mt-2 font-display text-3xl font-extrabold text-amber-600 dark:text-amber-400 tabular-nums"
+                        >
+                          {metrics.pending}
+                        </p>
+                        <p className="mt-1 text-[11px] text-[#4F5565] dark:text-white/50">
+                          Status Pending
+                        </p>
+                      </div>
+
+                      <div className="luxury-card rounded-2xl p-5">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-semibold text-[#4F5565] dark:text-white/60">
+                            Dikonfirmasi / Selesai
+                          </span>
+                          <CheckCircle2 className="h-4 w-4 text-emerald-500" aria-hidden="true" />
+                        </div>
+                        <p
+                          data-testid="kpi-confirmed"
+                          className="mt-2 font-display text-3xl font-extrabold text-emerald-600 dark:text-emerald-400 tabular-nums"
+                        >
+                          {metrics.confirmed}
+                        </p>
+                        <p className="mt-1 text-[11px] text-[#4F5565] dark:text-white/50">
+                          Status Confirmed
+                        </p>
+                      </div>
+                    </div>
+                  )}
+
+                  {dashboardError && (
                     <div
-                      role="tablist"
-                      aria-label="Mode tampilan reservasi"
-                      className="inline-flex rounded-full border border-black/12 dark:border-white/15 bg-[#F6F7F9] dark:bg-[#0B0C10] p-1 self-start"
+                      role="alert"
+                      className="flex items-start gap-3 rounded-2xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-sm text-rose-700 dark:text-rose-300"
                     >
-                      <button
-                        type="button"
-                        role="tab"
-                        aria-selected={activeTab === 'table'}
-                        data-testid="tab-table-view"
-                        onClick={() => setActiveTab('table')}
-                        className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold transition-colors ${
-                          activeTab === 'table'
-                            ? 'bg-[#243BFF] text-white'
-                            : 'text-[#4F5565] dark:text-white/70 hover:text-[#05060A] dark:hover:text-white'
-                        }`}
-                      >
-                        <Table2 className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Tabel Reservasi</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        role="tab"
-                        aria-selected={activeTab === 'schedule'}
-                        data-testid="tab-schedule-view"
-                        onClick={() => setActiveTab('schedule')}
-                        className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold transition-colors ${
-                          activeTab === 'schedule'
-                            ? 'bg-[#243BFF] text-white'
-                            : 'text-[#4F5565] dark:text-white/70 hover:text-[#05060A] dark:hover:text-white'
-                        }`}
-                      >
-                        <CalendarDays className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Jadwal Booking</span>
-                      </button>
+                      <XCircle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+                      <span>{dashboardError}</span>
                     </div>
+                  )}
 
-                    <p className="font-mono text-xs text-[#4F5565] dark:text-white/55 tabular-nums">
-                      Menampilkan {filteredReservations.length} dari {reservations.length} reservasi
-                    </p>
-                  </div>
+                  {/* Search / Date / Status Filter Toolbar (reservation views only) */}
+                  {(activeTab === 'table' || activeTab === 'schedule') && (
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-end">
+                        <p className="font-mono text-xs text-[#4F5565] dark:text-white/55 tabular-nums">
+                          Menampilkan {filteredReservations.length} dari {reservations.length} reservasi
+                        </p>
+                      </div>
 
                   <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                     <div className="flex flex-col sm:flex-row sm:items-center gap-3 flex-1">
@@ -838,11 +1022,12 @@ export const HiddenAdminPage: React.FC<HiddenAdminPageProps> = ({
                         );
                       })}
                     </div>
-                  </div>
-                </div>
+                    </div>
+                    </div>
+                  )}
 
-                {/* ======================== TAB 1: TABEL RESERVASI ======================== */}
-                {activeTab === 'table' ? (
+                  {/* ======================== TAB 1: TABEL RESERVASI ======================== */}
+                  {activeTab === 'table' ? (
                   <div className="luxury-card rounded-3xl overflow-hidden">
                     {loadingRows && reservations.length === 0 ? (
                       <div className="py-16 text-center text-sm text-[#4F5565] dark:text-white/60">
@@ -985,7 +1170,7 @@ export const HiddenAdminPage: React.FC<HiddenAdminPageProps> = ({
                       </div>
                     )}
                   </div>
-                ) : (
+                ) : activeTab === 'schedule' ? (
                   /* ======================== TAB 2: JADWAL BOOKING ======================== */
                   <div className="space-y-5" data-testid="schedule-view">
                     {loadingRows && reservations.length === 0 ? (
@@ -1134,9 +1319,31 @@ export const HiddenAdminPage: React.FC<HiddenAdminPageProps> = ({
                       ))
                     )}
                   </div>
+                ) : activeTab === 'availability' ? (
+                  /* ======================== TAB 3: KELOLA KETERSEDIAAN KAPSTER ======================== */
+                  <AdminAvailabilityPanel
+                    publicSlots={publicSlots}
+                    blockedDates={blockedDates}
+                    customSlots={customSlots}
+                    reservations={reservations}
+                    mutating={mutatingSchedule}
+                    onMutateSchedule={handleMutateSchedule}
+                    onUpdateReservationStatus={handleUpdateStatus}
+                    updatingRowId={updatingRowId}
+                  />
+                ) : (
+                  /* ======================== TAB 4: KELOLA LAYANAN ======================== */
+                  <AdminServicesPanel
+                    services={services}
+                    mutating={mutatingServices}
+                    onCreateService={handleCreateService}
+                    onUpdateService={handleUpdateService}
+                    onDeleteService={handleDeleteService}
+                  />
                 )}
               </>
             )}
+            </div>
           </div>
         )}
       </main>

@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+  BARBER_SERVICES,
+  type BarberService,
   type BlockedDateRecord,
   type CustomSlotRecord,
   type PublicSlotRecord,
@@ -73,10 +75,11 @@ export default function App() {
     loadCustomerBookingHistory()
   );
 
-  // Live PostgreSQL schedule state (non-PII public availability)
+  // Live PostgreSQL schedule & services state (non-PII public availability)
   const [publicSlots, setPublicSlots] = useState<PublicSlotRecord[]>([]);
   const [blockedDates, setBlockedDates] = useState<BlockedDateRecord[]>([]);
   const [customSlots, setCustomSlots] = useState<CustomSlotRecord[]>([]);
+  const [services, setServices] = useState<BarberService[]>(BARBER_SERVICES);
   const [loadingSchedule, setLoadingSchedule] = useState(true);
 
   // Load public schedule availability from PostgreSQL (zero PII) with periodic refresh
@@ -93,6 +96,12 @@ export default function App() {
           setPublicSlots(data.publicSlots);
           setBlockedDates(data.blockedDates);
           setCustomSlots(data.customSlots);
+          if (Array.isArray(data.services) && data.services.length > 0) {
+            setServices(data.services);
+            setSelectedServiceId((prev) =>
+              data.services.some((s) => s.id === prev) ? prev : data.services[0].id
+            );
+          }
         }
       } catch {
         // Keep current schedule slots on transient network error
@@ -271,6 +280,7 @@ export default function App() {
         />
 
         <ReservationSection
+          services={services}
           selectedDate={selectedDate}
           selectedTime={selectedTime}
           selectedServiceId={selectedServiceId}
@@ -285,6 +295,7 @@ export default function App() {
 
         <ServicesSection
           theme={theme}
+          services={services}
           selectedServiceId={selectedServiceId}
           onSelectService={handleSelectServiceFromMenu}
           onJumpToSchedule={() => scrollToSection('jadwal')}
@@ -292,6 +303,7 @@ export default function App() {
         />
 
         <ScheduleSection
+          services={services}
           selectedDate={selectedDate}
           selectedTime={selectedTime}
           selectedServiceId={selectedServiceId}

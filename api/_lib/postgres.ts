@@ -1,54 +1,130 @@
 import crypto from 'node:crypto';
 import { Pool, type PoolConfig } from 'pg';
 
-export type ServiceId =
-  | 'delivery-haircut'
-  | 'haircut-wash'
-  | 'haircut-styling'
-  | 'haircut-beard'
-  | 'premium-package';
+export type ServiceId = string;
 
 export type ReservationStatus = 'Pending' | 'Confirmed' | 'Cancelled';
 
-export interface CanonicalService {
+export type ServiceTier = 'primary' | 'combo';
+
+export interface ServiceDTO {
   id: ServiceId;
   name: string;
+  subtitle: string;
   price: number;
   durationMinutes: number;
+  description: string;
+  includes: string[];
+  tier: ServiceTier;
+  sortOrder: number;
 }
 
-export const CANONICAL_SERVICES: Record<ServiceId, CanonicalService> = {
-  'delivery-haircut': {
-    id: 'delivery-haircut',
-    name: 'Delivery Haircut',
-    price: 300000,
-    durationMinutes: 90,
-  },
-  'haircut-wash': {
+export const DEFAULT_SEED_SERVICES: ServiceDTO[] = [
+  {
     id: 'haircut-wash',
     name: 'Haircut + Wash',
+    subtitle: 'Cut & Scalp Refresh',
     price: 95000,
     durationMinutes: 50,
+    description:
+      'Potongan presisi dilanjutkan keramas menyegarkan dengan pijat kulit kepala ringan.',
+    includes: [
+      'Konsultasi bentuk kepala & arah tumbuh',
+      'Precision haircut oleh @saannbi',
+      'Keramas menyeluruh & pijat kulit kepala',
+      'Aplikasi hair tonic penyegar kulit kepala',
+      'Pengeringan blow-dry rapi siap beraktivitas',
+    ],
+    tier: 'primary',
+    sortOrder: 1,
   },
-  'haircut-styling': {
-    id: 'haircut-styling',
-    name: 'Haircut + Styling',
-    price: 110000,
-    durationMinutes: 60,
-  },
-  'haircut-beard': {
-    id: 'haircut-beard',
-    name: 'Haircut + Beard',
-    price: 125000,
-    durationMinutes: 60,
-  },
-  'premium-package': {
+  {
     id: 'premium-package',
     name: 'Premium Package',
+    subtitle: 'Complete Grooming Ritual',
     price: 165000,
     durationMinutes: 75,
+    description:
+      'Pengalaman grooming terlengkap bersama Kapster SAANBI untuk tampilan maksimal tanpa kompromi.',
+    includes: [
+      'Full consultation & precision signature cut',
+      'Invigorating hair wash & pijat kulit kepala',
+      'Relaxing hot towel ritual & face refresh',
+      'Beard trim sculpting & razor detailing',
+      'Signature blow-dry & premium product finish',
+    ],
+    tier: 'primary',
+    sortOrder: 2,
   },
-};
+  {
+    id: 'delivery-haircut',
+    name: 'Delivery Haircut',
+    subtitle: 'Home Service Makassar',
+    price: 300000,
+    durationMinutes: 90,
+    description:
+      'Sesi potong rambut VIP langsung di rumah, hotel, atau kantor Anda bersama Isranbi Takdir.',
+    includes: [
+      'Kunjungan privat ke lokasi area Makassar',
+      'Peralatan barber profesional & steril lengkap',
+      'Full consultation & precision signature cut',
+      'Hair styling matte clay / pomade premium',
+      'Prioritas jadwal fleksibel hingga 90 menit',
+    ],
+    tier: 'primary',
+    sortOrder: 3,
+  },
+  {
+    id: 'haircut-styling',
+    name: 'Haircut + Styling',
+    subtitle: 'Texture & Blow-Dry',
+    price: 110000,
+    durationMinutes: 60,
+    description:
+      'Potongan terukur dengan blow-dry tekstur terarah dan produk styling premium.',
+    includes: [
+      'Konsultasi gaya editorial & harian',
+      'Precision scissor & point-cut texturizing',
+      'Directional blow-dry membentuk volume',
+      'Matte clay atau water-based pomade premium',
+      'Tips perawatan & styling mandiri 2 menit',
+    ],
+    tier: 'combo',
+    sortOrder: 4,
+  },
+  {
+    id: 'haircut-beard',
+    name: 'Haircut + Beard',
+    subtitle: 'Cut & Beard Sculpting',
+    price: 125000,
+    durationMinutes: 60,
+    description:
+      'Perpaduan potongan rambut presisi dan perapian jenggot simetris dengan handuk hangat.',
+    includes: [
+      'Konsultasi proporsi rambut & rahang',
+      'Precision fade / taper haircut lengkap',
+      'Beard sculpting & garis pipi razor presisi',
+      'Ritual handuk hangat (warm towel) relaksasi',
+      'Finishing beard oil & hairline detailing',
+    ],
+    tier: 'combo',
+    sortOrder: 5,
+  },
+];
+
+// Kept exported for backward compatibility with unit tests and fallbacks
+export const CANONICAL_SERVICES: Record<string, { id: string; name: string; price: number; durationMinutes: number }> =
+  Object.fromEntries(
+    DEFAULT_SEED_SERVICES.map((svc) => [
+      svc.id,
+      {
+        id: svc.id,
+        name: svc.name,
+        price: svc.price,
+        durationMinutes: svc.durationMinutes,
+      },
+    ])
+  );
 
 export interface PublicSlotDTO {
   slotKey: string;
@@ -116,6 +192,17 @@ export interface CreateReservationInput {
   date: string;
   time: string;
   notes: string;
+}
+
+export interface UpsertServiceInput {
+  name: string;
+  subtitle?: string;
+  price: number;
+  durationMinutes: number;
+  description?: string;
+  includes?: string[];
+  tier?: ServiceTier;
+  sortOrder?: number;
 }
 
 export class DatabaseNotConfiguredError extends Error {
@@ -273,6 +360,74 @@ export async function ensureSchema(): Promise<Pool> {
           created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
       `);
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS services (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          subtitle TEXT NOT NULL DEFAULT '',
+          price INTEGER NOT NULL CHECK (price >= 0),
+          duration_minutes INTEGER NOT NULL CHECK (duration_minutes >= 5 AND duration_minutes <= 480),
+          description TEXT NOT NULL DEFAULT '',
+          includes TEXT[] NOT NULL DEFAULT '{}',
+          tier TEXT NOT NULL DEFAULT 'primary' CHECK (tier IN ('primary', 'combo')),
+          sort_order INTEGER NOT NULL DEFAULT 0,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+      `);
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS app_settings (
+          key TEXT PRIMARY KEY,
+          value TEXT NOT NULL,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+      `);
+
+      // Seed default services strictly ONCE (so deleted services never reappear)
+      const seededCheck = await pool.query(
+        `SELECT value FROM app_settings WHERE key = 'services_seeded' LIMIT 1`
+      );
+      if (!seededCheck.rowCount || seededCheck.rowCount === 0) {
+        const client = await pool.connect();
+        try {
+          await client.query('BEGIN');
+          const lockCheck = await client.query(
+            `INSERT INTO app_settings (key, value, updated_at)
+             VALUES ('services_seeded', 'true', NOW())
+             ON CONFLICT (key) DO NOTHING
+             RETURNING key`
+          );
+          if (lockCheck.rowCount && lockCheck.rowCount > 0) {
+            const countRes = await client.query('SELECT COUNT(*)::int AS cnt FROM services');
+            const existingCount = Number(countRes.rows[0]?.cnt ?? 0);
+            if (existingCount === 0) {
+              for (const svc of DEFAULT_SEED_SERVICES) {
+                await client.query(
+                  `INSERT INTO services (id, name, subtitle, price, duration_minutes, description, includes, tier, sort_order, updated_at)
+                   VALUES ($1, $2, $3, $4, $5, $6, $7::text[], $8, $9, NOW())
+                   ON CONFLICT (id) DO NOTHING`,
+                  [
+                    svc.id,
+                    svc.name,
+                    svc.subtitle,
+                    svc.price,
+                    svc.durationMinutes,
+                    svc.description,
+                    svc.includes,
+                    svc.tier,
+                    svc.sortOrder,
+                  ]
+                );
+              }
+            }
+          }
+          await client.query('COMMIT');
+        } catch (err) {
+          await client.query('ROLLBACK').catch(() => {});
+          throw err;
+        } finally {
+          client.release();
+        }
+      }
     })().catch((err) => {
       globalForPg.__saanbiPgSchemaPromise = undefined;
       throw err;
@@ -312,6 +467,16 @@ export function generateBookingCodeServer(dateIso: string): string {
   return `SNB-${compact}-${suffix}`;
 }
 
+export function slugifyServiceId(name: string): string {
+  const base = name
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40);
+  return base || `layanan-${crypto.randomBytes(2).toString('hex')}`;
+}
+
 function toIsoString(val: unknown): string {
   if (val instanceof Date) return val.toISOString();
   if (typeof val === 'string' && val.length > 0) {
@@ -321,16 +486,26 @@ function toIsoString(val: unknown): string {
   return new Date().toISOString();
 }
 
-function isServiceId(value: string): value is ServiceId {
-  return Object.prototype.hasOwnProperty.call(CANONICAL_SERVICES, value);
+function mapServiceRow(row: Record<string, unknown>): ServiceDTO {
+  const includesRaw = Array.isArray(row.includes) ? row.includes : [];
+  return {
+    id: String(row.id ?? ''),
+    name: String(row.name ?? ''),
+    subtitle: String(row.subtitle ?? ''),
+    price: Number(row.price ?? 0),
+    durationMinutes: Number(row.duration_minutes ?? 45),
+    description: String(row.description ?? ''),
+    includes: includesRaw.map((item) => String(item)).filter((item) => item.trim().length > 0),
+    tier: row.tier === 'combo' ? 'combo' : 'primary',
+    sortOrder: Number(row.sort_order ?? 0),
+  };
 }
 
 function mapReservationRow(row: Record<string, unknown>): ReservationDTO {
   const rawStatus = String(row.status ?? 'Pending');
   const status: ReservationStatus =
     rawStatus === 'Confirmed' || rawStatus === 'Cancelled' ? rawStatus : 'Pending';
-  const rawServiceId = String(row.service_id ?? 'haircut-wash');
-  const serviceId: ServiceId = isServiceId(rawServiceId) ? rawServiceId : 'haircut-wash';
+  const serviceId = String(row.service_id ?? 'haircut-wash');
 
   return {
     id: String(row.id ?? ''),
@@ -344,21 +519,81 @@ function mapReservationRow(row: Record<string, unknown>): ReservationDTO {
     status,
     slotKey: String(row.slot_key ?? ''),
     serviceId,
-    price: Number(row.price ?? CANONICAL_SERVICES[serviceId].price),
-    durationMinutes: Number(
-      row.duration_minutes ?? CANONICAL_SERVICES[serviceId].durationMinutes
-    ),
+    price: Number(row.price ?? 0),
+    durationMinutes: Number(row.duration_minutes ?? 45),
     instagram: String(row.instagram ?? ''),
     createdAtIso: toIsoString(row.created_at),
     updatedAtIso: toIsoString(row.updated_at),
   };
 }
 
-export function validateReservationPayload(input: CreateReservationInput): {
+export function validateServicePayload(input: UpsertServiceInput): {
+  name: string;
+  subtitle: string;
+  price: number;
+  durationMinutes: number;
+  description: string;
+  includes: string[];
+  tier: ServiceTier;
+  sortOrder?: number;
+} {
+  const name = typeof input.name === 'string' ? input.name.trim().slice(0, 80) : '';
+  const subtitle = typeof input.subtitle === 'string' ? input.subtitle.trim().slice(0, 80) : '';
+  const description =
+    typeof input.description === 'string' ? input.description.trim().slice(0, 300) : '';
+  const price = Number(input.price);
+  const durationMinutes = Number(input.durationMinutes);
+  const tier: ServiceTier = input.tier === 'combo' ? 'combo' : 'primary';
+
+  if (name.length < 2) {
+    throw new ValidationError('Nama layanan wajib diisi minimal 2 karakter.');
+  }
+  if (!Number.isFinite(price) || !Number.isInteger(price) || price < 0 || price > 10_000_000) {
+    throw new ValidationError('Harga layanan harus berupa angka bulat antara 0 hingga 10.000.000.');
+  }
+  if (
+    !Number.isFinite(durationMinutes) ||
+    !Number.isInteger(durationMinutes) ||
+    durationMinutes < 5 ||
+    durationMinutes > 480
+  ) {
+    throw new ValidationError('Durasi layanan harus antara 5 hingga 480 menit.');
+  }
+
+  const rawIncludes = Array.isArray(input.includes) ? input.includes : [];
+  const includes = rawIncludes
+    .map((item) => (typeof item === 'string' ? item.trim().slice(0, 120) : ''))
+    .filter((item) => item.length > 0)
+    .slice(0, 8);
+
+  const sortOrder =
+    typeof input.sortOrder === 'number' && Number.isInteger(input.sortOrder)
+      ? Math.max(0, Math.min(999, input.sortOrder))
+      : undefined;
+
+  return { name, subtitle, price, durationMinutes, description, includes, tier, sortOrder };
+}
+
+export function validateDateAndTime(date: string, time: string): { date: string; time: string; slotKey: string } {
+  const cleanDate = typeof date === 'string' ? date.trim() : '';
+  const cleanTime = typeof time === 'string' ? time.trim() : '';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) {
+    throw new ValidationError('Format tanggal tidak valid (gunakan YYYY-MM-DD).');
+  }
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(cleanTime)) {
+    throw new ValidationError('Format jam tidak valid (gunakan HH:MM).');
+  }
+  return { date: cleanDate, time: cleanTime, slotKey: toSlotKeyServer(cleanDate, cleanTime) };
+}
+
+export function validateReservationPayload(
+  input: CreateReservationInput,
+  availableServices?: ServiceDTO[]
+): {
   fullName: string;
   whatsapp: string;
   instagram: string;
-  service: CanonicalService;
+  service: { id: string; name: string; price: number; durationMinutes: number };
   date: string;
   time: string;
   notes: string;
@@ -378,9 +613,14 @@ export function validateReservationPayload(input: CreateReservationInput): {
   if (!isValidIndonesianWhatsApp(rawWa)) {
     throw new ValidationError('Nomor WhatsApp Indonesia tidak valid.');
   }
-  if (!isServiceId(rawServiceId)) {
-    throw new ValidationError('Pilihan layanan tidak valid.');
+
+  const catalog = availableServices
+    ? availableServices.find((s) => s.id === rawServiceId)
+    : CANONICAL_SERVICES[rawServiceId];
+  if (!catalog) {
+    throw new ValidationError('Pilihan layanan tidak valid atau sudah dihapus.');
   }
+
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
     throw new ValidationError('Format tanggal reservasi tidak valid.');
   }
@@ -395,7 +635,12 @@ export function validateReservationPayload(input: CreateReservationInput): {
     fullName,
     whatsapp: normalizeWhatsappServer(rawWa),
     instagram: sanitizeInstagramServer(rawIg),
-    service: CANONICAL_SERVICES[rawServiceId],
+    service: {
+      id: catalog.id,
+      name: catalog.name,
+      price: catalog.price,
+      durationMinutes: catalog.durationMinutes,
+    },
     date,
     time,
     notes,
@@ -403,14 +648,126 @@ export function validateReservationPayload(input: CreateReservationInput): {
   };
 }
 
+export async function listServicesPg(): Promise<ServiceDTO[]> {
+  const pool = await ensureSchema();
+  const result = await pool.query(
+    `SELECT id, name, subtitle, price, duration_minutes, description, includes, tier, sort_order
+     FROM services
+     ORDER BY sort_order ASC, name ASC`
+  );
+  return result.rows.map((r) => mapServiceRow(r as Record<string, unknown>));
+}
+
+export async function createServicePg(input: UpsertServiceInput): Promise<ServiceDTO> {
+  const valid = validateServicePayload(input);
+  const pool = await ensureSchema();
+
+  let id = slugifyServiceId(valid.name);
+  const existing = await pool.query('SELECT id FROM services WHERE id = $1 LIMIT 1', [id]);
+  if (existing.rowCount && existing.rowCount > 0) {
+    id = `${id}-${crypto.randomBytes(2).toString('hex')}`;
+  }
+
+  const maxSortRes = await pool.query('SELECT COALESCE(MAX(sort_order), 0)::int AS max_sort FROM services');
+  const sortOrder = valid.sortOrder ?? Number(maxSortRes.rows[0]?.max_sort ?? 0) + 1;
+
+  const inserted = await pool.query(
+    `INSERT INTO services (id, name, subtitle, price, duration_minutes, description, includes, tier, sort_order, updated_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7::text[], $8, $9, NOW())
+     RETURNING id, name, subtitle, price, duration_minutes, description, includes, tier, sort_order`,
+    [
+      id,
+      valid.name,
+      valid.subtitle,
+      valid.price,
+      valid.durationMinutes,
+      valid.description,
+      valid.includes,
+      valid.tier,
+      sortOrder,
+    ]
+  );
+
+  return mapServiceRow(inserted.rows[0] as Record<string, unknown>);
+}
+
+export async function updateServicePg(
+  id: string,
+  input: UpsertServiceInput
+): Promise<ServiceDTO> {
+  const cleanId = id.trim();
+  if (!cleanId) {
+    throw new ValidationError('ID layanan wajib diisi.');
+  }
+  const valid = validateServicePayload(input);
+  const pool = await ensureSchema();
+
+  const updated =
+    valid.sortOrder !== undefined
+      ? await pool.query(
+          `UPDATE services
+           SET name = $1, subtitle = $2, price = $3, duration_minutes = $4,
+               description = $5, includes = $6::text[], tier = $7, sort_order = $8, updated_at = NOW()
+           WHERE id = $9
+           RETURNING id, name, subtitle, price, duration_minutes, description, includes, tier, sort_order`,
+          [
+            valid.name,
+            valid.subtitle,
+            valid.price,
+            valid.durationMinutes,
+            valid.description,
+            valid.includes,
+            valid.tier,
+            valid.sortOrder,
+            cleanId,
+          ]
+        )
+      : await pool.query(
+          `UPDATE services
+           SET name = $1, subtitle = $2, price = $3, duration_minutes = $4,
+               description = $5, includes = $6::text[], tier = $7, updated_at = NOW()
+           WHERE id = $8
+           RETURNING id, name, subtitle, price, duration_minutes, description, includes, tier, sort_order`,
+          [
+            valid.name,
+            valid.subtitle,
+            valid.price,
+            valid.durationMinutes,
+            valid.description,
+            valid.includes,
+            valid.tier,
+            cleanId,
+          ]
+        );
+
+  if (!updated.rowCount || updated.rowCount === 0) {
+    throw new NotFoundError('Layanan tidak ditemukan.');
+  }
+
+  return mapServiceRow(updated.rows[0] as Record<string, unknown>);
+}
+
+export async function deleteServicePg(id: string): Promise<void> {
+  const cleanId = id.trim();
+  if (!cleanId) {
+    throw new ValidationError('ID layanan wajib diisi.');
+  }
+  const pool = await ensureSchema();
+  const deleted = await pool.query('DELETE FROM services WHERE id = $1 RETURNING id', [cleanId]);
+  if (!deleted.rowCount || deleted.rowCount === 0) {
+    throw new NotFoundError('Layanan tidak ditemukan.');
+  }
+}
+
 export async function getPublicSchedulePg(): Promise<{
   publicSlots: PublicSlotDTO[];
   blockedDates: BlockedDateDTO[];
   customSlots: CustomSlotDTO[];
+  services: ServiceDTO[];
 }> {
   const pool = await ensureSchema();
 
-  const [slotsRes, blockedRes, customRes] = await Promise.all([
+  const [slotsRes, blockedRes, customRes, servicesRes] = await Promise.all([
     pool.query(
       `SELECT slot_key, date, time, status, booking_id, service_id
        FROM public_slots
@@ -428,6 +785,11 @@ export async function getPublicSchedulePg(): Promise<{
        FROM custom_slots
        ORDER BY slot_key ASC
        LIMIT 200`
+    ),
+    pool.query(
+      `SELECT id, name, subtitle, price, duration_minutes, description, includes, tier, sort_order
+       FROM services
+       ORDER BY sort_order ASC, name ASC`
     ),
   ]);
 
@@ -449,14 +811,108 @@ export async function getPublicSchedulePg(): Promise<{
       date: String(r.date),
       time: String(r.time),
     })),
+    services: servicesRes.rows.map((r) => mapServiceRow(r as Record<string, unknown>)),
   };
+}
+
+export async function setSlotBlockedPg(
+  date: string,
+  time: string,
+  blocked: boolean
+): Promise<void> {
+  const valid = validateDateAndTime(date, time);
+  const pool = await ensureSchema();
+
+  if (blocked) {
+    const existing = await pool.query(
+      'SELECT status FROM public_slots WHERE slot_key = $1 LIMIT 1',
+      [valid.slotKey]
+    );
+    if (existing.rowCount && existing.rowCount > 0) {
+      if (existing.rows[0].status === 'booked') {
+        throw new BookingConflictError(
+          'Slot jam ini sudah dibooking pelanggan. Batalkan reservasinya terlebih dahulu untuk membuka/memblokir manual.'
+        );
+      }
+      return;
+    }
+
+    await pool.query(
+      `INSERT INTO public_slots (slot_key, date, time, status, booking_id, service_id, updated_at)
+       VALUES ($1, $2, $3, 'blocked', NULL, NULL, NOW())
+       ON CONFLICT (slot_key) DO NOTHING`,
+      [valid.slotKey, valid.date, valid.time]
+    );
+  } else {
+    await pool.query(
+      `DELETE FROM public_slots WHERE slot_key = $1 AND status = 'blocked'`,
+      [valid.slotKey]
+    );
+  }
+}
+
+export async function setDateBlockedPg(
+  date: string,
+  blocked: boolean,
+  reason?: string
+): Promise<void> {
+  const cleanDate = typeof date === 'string' ? date.trim() : '';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) {
+    throw new ValidationError('Format tanggal tidak valid (gunakan YYYY-MM-DD).');
+  }
+  const pool = await ensureSchema();
+
+  if (blocked) {
+    const cleanReason =
+      typeof reason === 'string' && reason.trim()
+        ? reason.trim().slice(0, 120)
+        : 'Kapster sedang ada jadwal/kegiatan';
+    await pool.query(
+      `INSERT INTO blocked_dates (date, reason, created_at)
+       VALUES ($1, $2, NOW())
+       ON CONFLICT (date) DO UPDATE SET reason = EXCLUDED.reason`,
+      [cleanDate, cleanReason]
+    );
+  } else {
+    await pool.query('DELETE FROM blocked_dates WHERE date = $1', [cleanDate]);
+  }
+}
+
+export async function addCustomSlotPg(date: string, time: string): Promise<CustomSlotDTO> {
+  const valid = validateDateAndTime(date, time);
+  const pool = await ensureSchema();
+  await pool.query(
+    `INSERT INTO custom_slots (slot_key, date, time, created_at)
+     VALUES ($1, $2, $3, NOW())
+     ON CONFLICT (slot_key) DO NOTHING`,
+    [valid.slotKey, valid.date, valid.time]
+  );
+  return { slotKey: valid.slotKey, date: valid.date, time: valid.time };
+}
+
+export async function removeCustomSlotPg(slotKey: string): Promise<void> {
+  const cleanKey = typeof slotKey === 'string' ? slotKey.trim() : '';
+  if (!/^\d{4}-\d{2}-\d{2}_\d{2}-\d{2}$/.test(cleanKey)) {
+    throw new ValidationError('Format slotKey tidak valid.');
+  }
+  const pool = await ensureSchema();
+  const bookedCheck = await pool.query(
+    `SELECT status FROM public_slots WHERE slot_key = $1 AND status = 'booked' LIMIT 1`,
+    [cleanKey]
+  );
+  if (bookedCheck.rowCount && bookedCheck.rowCount > 0) {
+    throw new BookingConflictError('Slot ekstra sedang terbooking pelanggan sehingga tidak bisa dihapus.');
+  }
+  await pool.query('DELETE FROM custom_slots WHERE slot_key = $1', [cleanKey]);
+  await pool.query(`DELETE FROM public_slots WHERE slot_key = $1 AND status = 'blocked'`, [cleanKey]);
 }
 
 export async function createAtomicReservationPg(
   input: CreateReservationInput
 ): Promise<CreatedBookingDTO> {
-  const valid = validateReservationPayload(input);
   const pool = await ensureSchema();
+  const liveServices = await listServicesPg();
+  const valid = validateReservationPayload(input, liveServices);
   const client = await pool.connect();
 
   const bookingCode = generateBookingCodeServer(valid.date);

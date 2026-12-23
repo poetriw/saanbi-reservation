@@ -17,6 +17,7 @@ import {
   BARBER_PROFILE,
   BARBER_SERVICES,
   getServiceById,
+  type BarberService,
   type BlockedDateRecord,
   type BookingRecord,
   type CustomSlotRecord,
@@ -46,6 +47,7 @@ export interface ReservationSubmitOutcome {
 }
 
 interface ReservationSectionProps {
+  services?: BarberService[];
   selectedDate: string;
   selectedTime: string;
   selectedServiceId: ServiceId;
@@ -66,6 +68,7 @@ function formatCompactPrice(amount: number): string {
 }
 
 export const ReservationSection: React.FC<ReservationSectionProps> = ({
+  services = BARBER_SERVICES,
   selectedDate,
   selectedTime,
   selectedServiceId,
@@ -89,11 +92,17 @@ export const ReservationSection: React.FC<ReservationSectionProps> = ({
   const [confirmedOutcome, setConfirmedOutcome] = useState<ReservationSubmitOutcome | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
 
+  const serviceList = services.length > 0 ? services : BARBER_SERVICES;
+  const allowedServiceIds = useMemo(
+    () => new Set(serviceList.map((s) => s.id)),
+    [serviceList]
+  );
+
   const now = new Date();
   const todayIso = formatLocalDateISO(now);
   const tomorrowIso = addDaysISO(todayIso, 1);
   const dayAfterIso = addDaysISO(todayIso, 2);
-  const selectedService = getServiceById(selectedServiceId);
+  const selectedService = getServiceById(selectedServiceId, serviceList);
 
   const slotsForSelectedDate = useMemo(
     () =>
@@ -136,6 +145,7 @@ export const ReservationSection: React.FC<ReservationSectionProps> = ({
       now: new Date(),
       publicSlots,
       blockedDates,
+      allowedServiceIds,
     });
     setErrors(validationErrors);
 
@@ -158,6 +168,7 @@ export const ReservationSection: React.FC<ReservationSectionProps> = ({
       now: new Date(),
       publicSlots,
       blockedDates,
+      allowedServiceIds,
     });
     if (Object.keys(recheck).length > 0) {
       setErrors(recheck);
@@ -438,7 +449,7 @@ export const ReservationSection: React.FC<ReservationSectionProps> = ({
                     </h3>
                   </div>
                   <span className="text-xs font-mono text-[#4F5565] dark:text-white/55 tabular-nums">
-                    {BARBER_SERVICES.length} pilihan
+                    {serviceList.length} pilihan
                   </span>
                 </div>
 
@@ -447,7 +458,7 @@ export const ReservationSection: React.FC<ReservationSectionProps> = ({
                   aria-label="Pilih layanan cukur Kapster SAANBI"
                   className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5"
                 >
-                  {BARBER_SERVICES.map((svc) => {
+                  {serviceList.map((svc) => {
                     const active = selectedServiceId === svc.id;
                     return (
                       <button
@@ -495,7 +506,7 @@ export const ReservationSection: React.FC<ReservationSectionProps> = ({
                   onChange={(e) => onChangeService(e.target.value as ServiceId)}
                   className="sr-only"
                 >
-                  {BARBER_SERVICES.map((svc) => (
+                  {serviceList.map((svc) => (
                     <option key={svc.id} value={svc.id}>
                       {svc.name} — {formatRupiah(svc.price)} ({svc.durationMinutes} mnt)
                     </option>

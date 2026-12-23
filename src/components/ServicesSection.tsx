@@ -1,27 +1,17 @@
 import React, { useMemo, useState } from 'react';
 import { ArrowRight, Check } from 'lucide-react';
 import { motion } from 'motion/react';
-import { BARBER_PROFILE, getServiceById, type BarberService, type ServiceId } from '../data/catalog';
+import { BARBER_PROFILE, BARBER_SERVICES, type BarberService, type ServiceId } from '../data/catalog';
 import type { ThemeMode } from '../hooks/useTheme';
 
 interface ServicesSectionProps {
   theme: ThemeMode;
+  services?: BarberService[];
   selectedServiceId: ServiceId;
   onSelectService: (serviceId: ServiceId) => void;
   onJumpToSchedule: () => void;
   onJumpToReservation: () => void;
 }
-
-const PRIMARY_TIER_IDS: ServiceId[] = ['haircut-wash', 'premium-package', 'delivery-haircut'];
-const COMBO_TIER_IDS: ServiceId[] = ['haircut-styling', 'haircut-beard'];
-
-const SHORT_CARD_TITLE: Record<ServiceId, string> = {
-  'premium-package': 'Premium Package',
-  'delivery-haircut': 'Delivery Haircut',
-  'haircut-wash': 'Haircut + Wash',
-  'haircut-styling': 'Haircut + Styling',
-  'haircut-beard': 'Haircut + Beard',
-};
 
 function formatCompactRupiah(amount: number): string {
   if (amount >= 1000 && amount % 1000 === 0) {
@@ -32,6 +22,7 @@ function formatCompactRupiah(amount: number): string {
 
 export const ServicesSection: React.FC<ServicesSectionProps> = ({
   theme,
+  services = BARBER_SERVICES,
   selectedServiceId,
   onSelectService,
   onJumpToSchedule,
@@ -40,10 +31,21 @@ export const ServicesSection: React.FC<ServicesSectionProps> = ({
   const [showComboPackages, setShowComboPackages] = useState(false);
   const isDark = theme === 'dark';
 
+  const serviceList = services.length > 0 ? services : BARBER_SERVICES;
+  const primaryServices = useMemo(
+    () => serviceList.filter((s) => s.tier !== 'combo'),
+    [serviceList]
+  );
+  const comboServices = useMemo(
+    () => serviceList.filter((s) => s.tier === 'combo'),
+    [serviceList]
+  );
+  const hasBothTiers = primaryServices.length > 0 && comboServices.length > 0;
+
   const displayedServices: BarberService[] = useMemo(() => {
-    const ids = showComboPackages ? COMBO_TIER_IDS : PRIMARY_TIER_IDS;
-    return ids.map((id) => getServiceById(id));
-  }, [showComboPackages]);
+    if (!hasBothTiers) return serviceList;
+    return showComboPackages ? comboServices : primaryServices;
+  }, [hasBothTiers, serviceList, showComboPackages, comboServices, primaryServices]);
 
   return (
     <section
@@ -174,13 +176,17 @@ export const ServicesSection: React.FC<ServicesSectionProps> = ({
         {/* Frosted Glass Pricing Cards */}
         <div
           className={`relative z-10 grid grid-cols-1 gap-6 items-stretch ${
-            showComboPackages ? 'lg:grid-cols-2 max-w-[720px] mx-auto' : 'lg:grid-cols-3'
+            displayedServices.length === 1
+              ? 'max-w-[380px] mx-auto'
+              : displayedServices.length === 2
+                ? 'lg:grid-cols-2 max-w-[720px] mx-auto'
+                : 'lg:grid-cols-3'
           }`}
         >
           {displayedServices.map((service, idx) => {
-            const isFeaturedRight = !showComboPackages && idx === 2;
+            const isFeaturedRight = displayedServices.length >= 3 && idx === 2;
             const isSelected = selectedServiceId === service.id;
-            const cardTitle = SHORT_CARD_TITLE[service.id];
+            const cardTitle = service.name;
             const compactPrice = formatCompactRupiah(service.price);
 
             return (
@@ -251,32 +257,38 @@ export const ServicesSection: React.FC<ServicesSectionProps> = ({
 
         {/* Bottom-Left Pill Toggle Switch */}
         <div className="relative z-10 mt-8 flex flex-wrap items-center justify-between gap-4">
-          <div className="inline-flex items-center gap-3.5">
-            <button
-              type="button"
-              role="switch"
-              aria-checked={showComboPackages}
-              aria-label="Tampilkan paket tambahan lainnya"
-              onClick={() => setShowComboPackages((prev) => !prev)}
-              className="relative inline-flex h-8 w-14 shrink-0 items-center rounded-full border border-black/75 bg-white p-1 transition-colors hover:border-black dark:border-white/80 dark:bg-black/55 dark:hover:border-white"
-            >
-              <span
-                className={`inline-block h-6 w-6 rounded-full bg-[#05060A] dark:bg-white transition-transform duration-200 ${
-                  showComboPackages ? 'translate-x-6' : 'translate-x-0'
-                }`}
-              />
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowComboPackages((prev) => !prev)}
-              className="text-left text-sm sm:text-base font-normal text-[#05060A] hover:text-[#243BFF] dark:text-white/90 dark:hover:text-white transition-colors"
-            >
-              Paket Tambahan
-              <span className="ml-2 text-xs text-[#4A5164] dark:text-white/50 font-mono">
-                {showComboPackages ? '(Styling · Beard)' : '(Wash · Premium · Delivery)'}
-              </span>
-            </button>
-          </div>
+          {hasBothTiers ? (
+            <div className="inline-flex items-center gap-3.5">
+              <button
+                type="button"
+                role="switch"
+                aria-checked={showComboPackages}
+                aria-label="Tampilkan paket tambahan lainnya"
+                onClick={() => setShowComboPackages((prev) => !prev)}
+                className="relative inline-flex h-8 w-14 shrink-0 items-center rounded-full border border-black/75 bg-white p-1 transition-colors hover:border-black dark:border-white/80 dark:bg-black/55 dark:hover:border-white"
+              >
+                <span
+                  className={`inline-block h-6 w-6 rounded-full bg-[#05060A] dark:bg-white transition-transform duration-200 ${
+                    showComboPackages ? 'translate-x-6' : 'translate-x-0'
+                  }`}
+                />
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowComboPackages((prev) => !prev)}
+                className="text-left text-sm sm:text-base font-normal text-[#05060A] hover:text-[#243BFF] dark:text-white/90 dark:hover:text-white transition-colors"
+              >
+                Paket Tambahan
+                <span className="ml-2 text-xs text-[#4A5164] dark:text-white/50 font-mono">
+                  {showComboPackages
+                    ? `(${comboServices.length} layanan)`
+                    : `(${primaryServices.length} layanan)`}
+                </span>
+              </button>
+            </div>
+          ) : (
+            <div />
+          )}
 
           <button
             type="button"

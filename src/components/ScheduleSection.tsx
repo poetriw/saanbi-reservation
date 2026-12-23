@@ -3,6 +3,7 @@ import { ChevronLeft, ChevronRight, Clock, Ban } from 'lucide-react';
 import {
   BARBER_SERVICES,
   getServiceById,
+  type BarberService,
   type BlockedDateRecord,
   type CustomSlotRecord,
   type PublicSlotRecord,
@@ -21,6 +22,7 @@ import {
 } from '../utils/bookingLogic';
 
 interface ScheduleSectionProps {
+  services?: BarberService[];
   selectedDate: string;
   selectedTime: string;
   selectedServiceId: ServiceId;
@@ -34,6 +36,7 @@ interface ScheduleSectionProps {
 }
 
 export const ScheduleSection: React.FC<ScheduleSectionProps> = ({
+  services = BARBER_SERVICES,
   selectedDate,
   selectedTime,
   selectedServiceId,
@@ -48,13 +51,17 @@ export const ScheduleSection: React.FC<ScheduleSectionProps> = ({
   const [viewMode, setViewMode] = useState<'daily' | 'weekly'>('daily');
   const [serviceFilter, setServiceFilter] = useState<'all' | ServiceId>('all');
 
+  const serviceList = services.length > 0 ? services : BARBER_SERVICES;
   const now = new Date();
   const todayIso = formatLocalDateISO(now);
   const selectedSlotKey = selectedDate && selectedTime ? toSlotKey(selectedDate, selectedTime) : null;
 
   const activeService = useMemo(
-    () => (serviceFilter === 'all' ? getServiceById(selectedServiceId) : getServiceById(serviceFilter)),
-    [serviceFilter, selectedServiceId]
+    () =>
+      serviceFilter === 'all'
+        ? getServiceById(selectedServiceId, serviceList)
+        : getServiceById(serviceFilter, serviceList),
+    [serviceFilter, selectedServiceId, serviceList]
   );
 
   const blockedMap = useMemo(() => {
@@ -244,7 +251,7 @@ export const ScheduleSection: React.FC<ScheduleSectionProps> = ({
                 className="rounded-xl border border-black/12 dark:border-white/14 bg-[#F6F7F9] dark:bg-[#0B0C10] px-3.5 py-2.5 text-xs sm:text-sm font-medium text-[#05060A] dark:text-white focus:border-[#1630E8] dark:focus:border-[#6E85FF] focus:outline-none"
               >
                 <option value="all">Semua Layanan</option>
-                {BARBER_SERVICES.map((svc) => (
+                {serviceList.map((svc) => (
                   <option key={svc.id} value={svc.id}>
                     {svc.name} ({svc.durationMinutes} mnt · {formatRupiah(svc.price)})
                   </option>

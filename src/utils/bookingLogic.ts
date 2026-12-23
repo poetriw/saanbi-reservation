@@ -167,10 +167,12 @@ export function validateReservationInput(
     now: Date;
     publicSlots: PublicSlotRecord[];
     blockedDates: BlockedDateRecord[];
+    allowedServiceIds?: Set<string>;
   }
 ): ValidationErrors {
   const errors: ValidationErrors = {};
   const todayIso = formatLocalDateISO(context.now);
+  const serviceSet = context.allowedServiceIds ?? ALLOWED_SERVICE_IDS;
 
   const name = input.fullName.trim();
   if (name.length < 2) {
@@ -187,7 +189,7 @@ export function validateReservationInput(
     errors.instagram = 'Username Instagram maksimal 40 karakter.';
   }
 
-  if (!ALLOWED_SERVICE_IDS.has(input.serviceId)) {
+  if (!serviceSet.has(input.serviceId)) {
     errors.serviceId = 'Pilih layanan yang tersedia.';
   }
 

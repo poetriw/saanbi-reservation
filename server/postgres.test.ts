@@ -8,8 +8,11 @@ import {
   isValidIndonesianWhatsApp,
   normalizeWhatsappServer,
   sanitizeInstagramServer,
+  slugifyServiceId,
   toSlotKeyServer,
+  validateDateAndTime,
   validateReservationPayload,
+  validateServicePayload,
   ValidationError,
 } from '../api/_lib/postgres.js';
 
@@ -151,4 +154,72 @@ test('phone, instagram, slot key, and booking code helpers format cleanly', () =
   assert.equal(sanitizeInstagramServer(''), '');
   assert.equal(toSlotKeyServer('2026-12-25', '10:00'), '2026-12-25_10-00');
   assert.match(generateBookingCodeServer('2026-12-25'), /^SNB-261225-[0-9A-F]{4}$/);
+});
+
+test('validateServicePayload validates service fields and strips blank includes', () => {
+  const valid = validateServicePayload({
+    name: '  Executive Haircut + Tonic  ',
+    subtitle: 'Signature Finish',
+    price: 135000,
+    durationMinutes: 60,
+    description: 'Potongan presisi dengan tonic premium.',
+    includes: ['Konsultasi gaya', '  ', 'Hair wash & tonic'],
+    tier: 'combo',
+  });
+  assert.equal(valid.name, 'Executive Haircut + Tonic');
+  assert.equal(valid.price, 135000);
+  assert.equal(valid.durationMinutes, 60);
+  assert.equal(valid.tier, 'combo');
+  assert.deepEqual(valid.includes, ['Konsultasi gaya', 'Hair wash & tonic']);
+
+  assert.throws(
+    () => validateServicePayload({ name: 'A', price: 100000, durationMinutes: 45 }),
+    ValidationError
+  );
+  assert.throws(
+    () => validateServicePayload({ name: 'Fade', price: -5000, durationMinutes: 45 }),
+    ValidationError
+  );
+  assert.throws(
+    () => validateServicePayload({ name: 'Fade', price: 100000, durationMinutes: 2 }),
+    ValidationError
+  );
+});
+
+test('slugifyServiceId, validateDateAndTime, and dynamic service booking validation', () => {
+  assert.equal(slugifyServiceId('Haircut + Wash VIP!'), 'haircut-wash-vip');
+  assert.deepEqual(validateDateAndTime('2026-12-25', '21:30'), {
+    date: '2026-12-25',
+    time: '21:30',
+    slotKey: '2026-12-25_21-30',
+  });
+  assert.throws(() => validateDateAndTime('25/12/2026', '10:00'), ValidationError);
+  assert.throws(() => validateDateAndTime('2026-12-25', '24:00'), ValidationError);
+
+  const customCatalog = [
+    {
+      id: 'executive-cut',
+      name: 'Executive Cut',
+      subtitle: 'VIP',
+      price: 150000,
+      durationMinutes: 65,
+      description: 'Custom service',
+      includes: ['Cut'],
+      tier: 'primary' as const,
+      sortOrder: 1,
+    },
+  ];
+  const booked = validateReservationPayload(
+    {
+      fullName: 'Budi Santoso',
+      whatsapp: '081234567890',
+      serviceId: 'executive-cut',
+      date: '2026-12-25',
+      time: '14:00',
+      notes: 'Taper rapi',
+    },
+    customCatalog
+  );
+  assert.equal(booked.service.id, 'executive-cut');
+  assert.equal(booked.service.price, 150000);
 });

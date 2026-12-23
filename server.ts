@@ -19,17 +19,26 @@ import {
   verifyAdminSessionToken,
 } from './api/_lib/adminAuth.js';
 import {
+  addCustomSlotPg,
   BookingConflictError,
   createAtomicReservationPg,
+  createServicePg,
   DatabaseNotConfiguredError,
   deleteReservationPg,
+  deleteServicePg,
   getPublicSchedulePg,
   isDatabaseConfigured,
   listReservationsPg,
+  listServicesPg,
   NotFoundError,
+  removeCustomSlotPg,
+  setDateBlockedPg,
+  setSlotBlockedPg,
   updateReservationStatusPg,
+  updateServicePg,
   ValidationError,
   type ReservationStatus,
+  type ServiceTier,
 } from './api/_lib/postgres.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -642,6 +651,261 @@ async function startServer() {
         ok: false,
         error: 'Gagal menghapus reservasi dari PostgreSQL.',
       });
+    }
+  });
+
+  // Admin schedule management (block/unblock hourly slots, block/unblock dates, extra custom slots)
+  app.get('/api/admin-schedule', async (req, res) => {
+    if (!requireValidAdminSession(req, res)) return;
+    if (!isDatabaseConfigured()) {
+      res.status(503).json({
+        ok: false,
+        code: 'DB_UNCONFIGURED',
+        error:
+          'Database PostgreSQL belum terhubung. Atur POSTGRES_URL atau DATABASE_URL pada environment server.',
+      });
+      return;
+    }
+
+    try {
+      const schedule = await getPublicSchedulePg();
+      res.json({ ok: true, storage: 'postgres', ...schedule });
+    } catch (err) {
+      if (err instanceof DatabaseNotConfiguredError) {
+        res.status(503).json({ ok: false, code: err.code, error: err.message });
+        return;
+      }
+      console.error('GET /api/admin-schedule error:', err instanceof Error ? err.message : err);
+      res.status(500).json({ ok: false, error: 'Gagal memuat jadwal ketersediaan.' });
+    }
+  });
+
+  app.post('/api/admin-schedule', async (req, res) => {
+    if (!requireValidAdminSession(req, res)) return;
+    if (!isSameOriginMutation(req)) {
+      res.status(403).json({ ok: false, error: 'Origin tidak diizinkan.' });
+      return;
+    }
+    if (!isDatabaseConfigured()) {
+      res.status(503).json({
+        ok: false,
+        code: 'DB_UNCONFIGURED',
+        error:
+          'Database PostgreSQL belum terhubung. Atur POSTGRES_URL atau DATABASE_URL pada environment server.',
+      });
+      return;
+    }
+
+    const body = req.body ?? {};
+    const action = typeof body.action === 'string' ? body.action.trim() : '';
+    const date = typeof body.date === 'string' ? body.date : '';
+    const time = typeof body.time === 'string' ? body.time : '';
+    const reason = typeof body.reason === 'string' ? body.reason : '';
+    const slotKey = typeof body.slotKey === 'string' ? body.slotKey : '';
+
+    try {
+      switch (action) {
+        case 'block_slot':
+          await setSlotBlockedPg(date, time, true);
+          break;
+        case 'unblock_slot':
+          await setSlotBlockedPg(date, time, false);
+          break;
+        case 'block_date':
+          await setDateBlockedPg(date, true, reason);
+          break;
+        case 'unblock_date':
+          await setDateBlockedPg(date, false);
+          break;
+        case 'add_custom_slot':
+          await addCustomSlotPg(date, time);
+          break;
+        case 'remove_custom_slot':
+          await removeCustomSlotPg(slotKey);
+          break;
+        default:
+          throw new ValidationError('Aksi pengelolaan jadwal tidak valid.');
+      }
+
+      const schedule = await getPublicSchedulePg();
+      res.json({ ok: true, storage: 'postgres', ...schedule });
+    } catch (err) {
+      if (err instanceof ValidationError) {
+        res.status(400).json({ ok: false, code: err.code, error: err.message });
+        return;
+      }
+      if (err instanceof BookingConflictError) {
+        res.status(409).json({ ok: false, code: err.code, error: err.message });
+        return;
+      }
+      if (err instanceof DatabaseNotConfiguredError) {
+        res.status(503).json({ ok: false, code: err.code, error: err.message });
+        return;
+      }
+      console.error('POST /api/admin-schedule error:', err instanceof Error ? err.message : err);
+      res.status(500).json({ ok: false, error: 'Gagal memperbarui jadwal ketersediaan.' });
+    }
+  });
+
+  // Admin services CRUD
+  const extractServiceBody = (body: Record<string, unknown>) => ({
+    name: typeof body.name === 'string' ? body.name : '',
+    subtitle: typeof body.subtitle === 'string' ? body.subtitle : '',
+    price: Number(body.price),
+    durationMinutes: Number(body.durationMinutes),
+    description: typeof body.description === 'string' ? body.description : '',
+    includes: Array.isArray(body.includes)
+      ? body.includes.filter((item): item is string => typeof item === 'string')
+      : [],
+    tier: (body.tier === 'combo' ? 'combo' : 'primary') as ServiceTier,
+    sortOrder:
+      typeof body.sortOrder === 'number' && Number.isInteger(body.sortOrder)
+        ? body.sortOrder
+        : undefined,
+  });
+
+  app.get('/api/admin-services', async (req, res) => {
+    if (!requireValidAdminSession(req, res)) return;
+    if (!isDatabaseConfigured()) {
+      res.status(503).json({
+        ok: false,
+        code: 'DB_UNCONFIGURED',
+        error:
+          'Database PostgreSQL belum terhubung. Atur POSTGRES_URL atau DATABASE_URL pada environment server.',
+      });
+      return;
+    }
+
+    try {
+      const services = await listServicesPg();
+      res.json({ ok: true, storage: 'postgres', services });
+    } catch (err) {
+      if (err instanceof DatabaseNotConfiguredError) {
+        res.status(503).json({ ok: false, code: err.code, error: err.message });
+        return;
+      }
+      console.error('GET /api/admin-services error:', err instanceof Error ? err.message : err);
+      res.status(500).json({ ok: false, error: 'Gagal memuat daftar layanan.' });
+    }
+  });
+
+  app.post('/api/admin-services', async (req, res) => {
+    if (!requireValidAdminSession(req, res)) return;
+    if (!isSameOriginMutation(req)) {
+      res.status(403).json({ ok: false, error: 'Origin tidak diizinkan.' });
+      return;
+    }
+    if (!isDatabaseConfigured()) {
+      res.status(503).json({
+        ok: false,
+        code: 'DB_UNCONFIGURED',
+        error:
+          'Database PostgreSQL belum terhubung. Atur POSTGRES_URL atau DATABASE_URL pada environment server.',
+      });
+      return;
+    }
+
+    try {
+      const service = await createServicePg(extractServiceBody(req.body ?? {}));
+      const services = await listServicesPg();
+      res.status(201).json({ ok: true, storage: 'postgres', service, services });
+    } catch (err) {
+      if (err instanceof ValidationError) {
+        res.status(400).json({ ok: false, code: err.code, error: err.message });
+        return;
+      }
+      if (err instanceof DatabaseNotConfiguredError) {
+        res.status(503).json({ ok: false, code: err.code, error: err.message });
+        return;
+      }
+      console.error('POST /api/admin-services error:', err instanceof Error ? err.message : err);
+      res.status(500).json({ ok: false, error: 'Gagal menambah layanan.' });
+    }
+  });
+
+  app.patch('/api/admin-services', async (req, res) => {
+    if (!requireValidAdminSession(req, res)) return;
+    if (!isSameOriginMutation(req)) {
+      res.status(403).json({ ok: false, error: 'Origin tidak diizinkan.' });
+      return;
+    }
+    if (!isDatabaseConfigured()) {
+      res.status(503).json({
+        ok: false,
+        code: 'DB_UNCONFIGURED',
+        error:
+          'Database PostgreSQL belum terhubung. Atur POSTGRES_URL atau DATABASE_URL pada environment server.',
+      });
+      return;
+    }
+
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const id = typeof body.id === 'string' ? body.id : '';
+
+    try {
+      const service = await updateServicePg(id, extractServiceBody(body));
+      const services = await listServicesPg();
+      res.json({ ok: true, storage: 'postgres', service, services });
+    } catch (err) {
+      if (err instanceof ValidationError) {
+        res.status(400).json({ ok: false, code: err.code, error: err.message });
+        return;
+      }
+      if (err instanceof NotFoundError) {
+        res.status(404).json({ ok: false, code: err.code, error: err.message });
+        return;
+      }
+      if (err instanceof DatabaseNotConfiguredError) {
+        res.status(503).json({ ok: false, code: err.code, error: err.message });
+        return;
+      }
+      console.error('PATCH /api/admin-services error:', err instanceof Error ? err.message : err);
+      res.status(500).json({ ok: false, error: 'Gagal memperbarui layanan.' });
+    }
+  });
+
+  app.delete('/api/admin-services', async (req, res) => {
+    if (!requireValidAdminSession(req, res)) return;
+    if (!isSameOriginMutation(req)) {
+      res.status(403).json({ ok: false, error: 'Origin tidak diizinkan.' });
+      return;
+    }
+    if (!isDatabaseConfigured()) {
+      res.status(503).json({
+        ok: false,
+        code: 'DB_UNCONFIGURED',
+        error:
+          'Database PostgreSQL belum terhubung. Atur POSTGRES_URL atau DATABASE_URL pada environment server.',
+      });
+      return;
+    }
+
+    const id =
+      typeof req.query?.id === 'string' && req.query.id.trim()
+        ? req.query.id.trim()
+        : typeof req.body?.id === 'string'
+          ? req.body.id.trim()
+          : '';
+
+    try {
+      await deleteServicePg(id);
+      const services = await listServicesPg();
+      res.json({ ok: true, storage: 'postgres', deletedId: id, services });
+    } catch (err) {
+      if (err instanceof ValidationError) {
+        res.status(400).json({ ok: false, code: err.code, error: err.message });
+        return;
+      }
+      if (err instanceof NotFoundError) {
+        res.status(404).json({ ok: false, code: err.code, error: err.message });
+        return;
+      }
+      if (err instanceof DatabaseNotConfiguredError) {
+        res.status(503).json({ ok: false, code: err.code, error: err.message });
+        return;
+      }
+      console.error('DELETE /api/admin-services error:', err instanceof Error ? err.message : err);
+      res.status(500).json({ ok: false, error: 'Gagal menghapus layanan.' });
     }
   });
 

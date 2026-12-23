@@ -77,7 +77,7 @@ service cloud.firestore {
         && data.slotKey[11:13] == data.jamReservasi[0:2]
         && data.slotKey[14:16] == data.jamReservasi[3:5]
         && (!('bookingCode' in data) || (data.bookingCode is string && data.bookingCode.size() >= 6 && data.bookingCode.size() <= 24 && data.bookingCode.matches('^SNB-[A-Z0-9\\-]+$')))
-        && (!('serviceId' in data) || (data.serviceId is string && data.serviceId in ['haircut', 'delivery-haircut', 'haircut-wash', 'haircut-styling', 'haircut-beard', 'premium-package']))
+        && (!('serviceId' in data) || (data.serviceId is string && data.serviceId in ['delivery-haircut', 'haircut-wash', 'haircut-styling', 'haircut-beard', 'premium-package']))
         && (!('price' in data) || (data.price is number && data.price >= 0 && data.price <= 2000000))
         && (!('durationMinutes' in data) || (data.durationMinutes is number && data.durationMinutes >= 15 && data.durationMinutes <= 240))
         && (!('instagram' in data) || (data.instagram is string && data.instagram.size() <= 40))
@@ -122,7 +122,7 @@ service cloud.firestore {
         && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 80
         && data.whatsapp is string && data.whatsapp.size() >= 9 && data.whatsapp.size() <= 20 && data.whatsapp.matches('^[0-9+\\-\\s]+$')
         && (!('instagram' in data) || (data.instagram is string && data.instagram.size() <= 40))
-        && data.serviceId is string && data.serviceId in ['haircut', 'delivery-haircut', 'haircut-wash', 'haircut-styling', 'haircut-beard', 'premium-package']
+        && data.serviceId is string && data.serviceId in ['delivery-haircut', 'haircut-wash', 'haircut-styling', 'haircut-beard', 'premium-package']
         && data.serviceName is string && data.serviceName.size() >= 3 && data.serviceName.size() <= 60
         && data.price is number && data.price >= 0 && data.price <= 2000000
         && data.durationMinutes is number && data.durationMinutes >= 15 && data.durationMinutes <= 240

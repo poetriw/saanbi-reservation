@@ -1,4 +1,4 @@
-import type { FirestoreReservationRecord, ReservationStatus } from '../lib/firestoreService';
+import type { ReservationRecord, ReservationStatus } from '../lib/reservationsApi';
 
 export interface ReservationFilterOptions {
   searchQuery: string;
@@ -9,7 +9,7 @@ export interface ReservationFilterOptions {
 export interface TimeSlotGroup {
   time: string;
   hasActiveBooking: boolean;
-  items: FirestoreReservationRecord[];
+  items: ReservationRecord[];
 }
 
 export interface DateScheduleGroup {
@@ -20,9 +20,9 @@ export interface DateScheduleGroup {
 }
 
 export function filterReservations(
-  rows: FirestoreReservationRecord[],
+  rows: ReservationRecord[],
   options: ReservationFilterOptions
-): FirestoreReservationRecord[] {
+): ReservationRecord[] {
   const q = options.searchQuery.trim().toLowerCase();
   const targetDate = options.dateFilter.trim();
 
@@ -57,10 +57,10 @@ function normalizeTimeValue(jam: string): string {
  * followed by past dates descending) and then sorts time slots ascending.
  */
 export function groupReservationsByDateAndTime(
-  rows: FirestoreReservationRecord[],
+  rows: ReservationRecord[],
   todayIso: string
 ): DateScheduleGroup[] {
-  const byDate = new Map<string, FirestoreReservationRecord[]>();
+  const byDate = new Map<string, ReservationRecord[]>();
 
   for (const row of rows) {
     const key = row.tanggalReservasi || 'Tanpa Tanggal';
@@ -83,7 +83,7 @@ export function groupReservationsByDateAndTime(
 
   return sortedDates.map((date) => {
     const items = byDate.get(date) ?? [];
-    const byTime = new Map<string, FirestoreReservationRecord[]>();
+    const byTime = new Map<string, ReservationRecord[]>();
 
     for (const item of items) {
       const timeKey = normalizeTimeValue(item.jamReservasi) || '00:00';

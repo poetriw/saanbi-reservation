@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { FirestoreReservationRecord } from '../lib/firestoreService';
+import type { ReservationRecord } from '../lib/reservationsApi';
 import {
   filterReservations,
   formatReservationTimestamp,
   groupReservationsByDateAndTime,
 } from './adminSchedule';
 
-const SAMPLE_ROWS: FirestoreReservationRecord[] = [
+const SAMPLE_ROWS: ReservationRecord[] = [
   {
     id: 'res_1',
     bookingCode: 'SNB-261218-A1B2',
@@ -51,13 +51,13 @@ const SAMPLE_ROWS: FirestoreReservationRecord[] = [
     whatsapp: '081399887766',
     tanggalReservasi: '2026-12-18',
     jamReservasi: '11:00 WITA',
-    layanan: 'Haircut',
+    layanan: 'Haircut + Wash',
     catatan: 'Batal keluar kota',
     status: 'Cancelled',
     slotKey: '2026-12-18_11-00',
-    serviceId: 'haircut',
-    price: 75000,
-    durationMinutes: 45,
+    serviceId: 'haircut-wash',
+    price: 95000,
+    durationMinutes: 50,
     instagram: '',
     createdAtIso: '2026-12-17T10:00:00.000Z',
     updatedAtIso: '2026-12-17T11:00:00.000Z',

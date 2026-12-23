@@ -15,12 +15,7 @@ import {
   type ReservationFormInput,
 } from './utils/bookingLogic';
 import { useTheme } from './hooks/useTheme';
-import {
-  createAtomicReservation,
-  subscribeBlockedDates,
-  subscribeCustomSlots,
-  subscribePublicSlots,
-} from './lib/firestoreService';
+import { createReservation, fetchPublicSchedule } from './lib/reservationsApi';
 import { LoadingScreen } from './components/LoadingScreen';
 import { Navbar } from './components/Navbar';
 import { HeroSection } from './components/HeroSection';
@@ -78,49 +73,49 @@ export default function App() {
     loadCustomerBookingHistory()
   );
 
-  // Live Firestore schedule state (non-PII public collections)
+  // Live PostgreSQL schedule state (non-PII public availability)
   const [publicSlots, setPublicSlots] = useState<PublicSlotRecord[]>([]);
   const [blockedDates, setBlockedDates] = useState<BlockedDateRecord[]>([]);
   const [customSlots, setCustomSlots] = useState<CustomSlotRecord[]>([]);
   const [loadingSchedule, setLoadingSchedule] = useState(true);
 
-  // Subscribe to Public Schedule Collections (Real-time availability, zero PII)
+  // Load public schedule availability from PostgreSQL (zero PII) with periodic refresh
   useEffect(() => {
     if (isHiddenAdminRoute) return;
 
-    let slotsLoaded = false;
-    const markLoaded = () => {
-      if (!slotsLoaded) {
-        slotsLoaded = true;
-        setLoadingSchedule(false);
+    let active = true;
+
+    const loadSchedule = async () => {
+      try {
+        const data = await fetchPublicSchedule();
+        if (!active) return;
+        if (data.ok) {
+          setPublicSlots(data.publicSlots);
+          setBlockedDates(data.blockedDates);
+          setCustomSlots(data.customSlots);
+        }
+      } catch {
+        // Keep current schedule slots on transient network error
+      } finally {
+        if (active) setLoadingSchedule(false);
       }
     };
 
-    const unsubSlots = subscribePublicSlots(
-      (data) => {
-        setPublicSlots(data);
-        markLoaded();
-      },
-      () => {
-        markLoaded();
-      }
-    );
+    void loadSchedule();
 
-    const unsubBlocked = subscribeBlockedDates((data) => {
-      setBlockedDates(data);
-    });
+    const interval = window.setInterval(() => {
+      void loadSchedule();
+    }, 30_000);
 
-    const unsubCustom = subscribeCustomSlots((data) => {
-      setCustomSlots(data);
-    });
-
-    const timer = setTimeout(markLoaded, 2500);
+    const onFocus = () => {
+      void loadSchedule();
+    };
+    window.addEventListener('focus', onFocus);
 
     return () => {
-      clearTimeout(timer);
-      unsubSlots();
-      unsubBlocked();
-      unsubCustom();
+      active = false;
+      window.clearInterval(interval);
+      window.removeEventListener('focus', onFocus);
     };
   }, [isHiddenAdminRoute]);
 
@@ -165,10 +160,10 @@ export default function App() {
   const handleSubmitReservation = async (
     input: ReservationFormInput
   ): Promise<ReservationSubmitOutcome> => {
-    // 1. Atomic Firestore booking + public slot lock
-    const created = await createAtomicReservation(input);
+    // 1. Atomic PostgreSQL booking + public slot lock
+    const created = await createReservation(input);
 
-    // 2. Optimistically reflect locked slot immediately alongside onSnapshot
+    // 2. Optimistically reflect locked slot immediately
     setPublicSlots((prev) => {
       if (prev.some((s) => s.slotKey === created.slotKey)) return prev;
       return [
@@ -184,7 +179,7 @@ export default function App() {
       ];
     });
 
-    // 3. Optional backend relay for automated WhatsApp notification (data already safely persisted in Firestore)
+    // 3. Optional backend relay for automated WhatsApp notification (data already safely persisted in PostgreSQL)
     let statusMessage = 'Reservasi berhasil disimpan dan jadwal telah terkunci';
     const sheetsSynced = false;
     let whatsappNotified = false;
@@ -212,7 +207,7 @@ export default function App() {
         whatsappNotified = Boolean(data.integrations?.whatsappNotified);
       }
     } catch {
-      // Firestore reservation already committed safely; keep success confirmation
+      // PostgreSQL reservation already committed safely; keep success confirmation
     }
 
     // 4. Persist to customer's local device Booking History

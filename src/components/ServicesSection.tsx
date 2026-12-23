@@ -16,7 +16,6 @@ const PRIMARY_TIER_IDS: ServiceId[] = ['haircut-wash', 'premium-package', 'deliv
 const COMBO_TIER_IDS: ServiceId[] = ['haircut-styling', 'haircut-beard'];
 
 const SHORT_CARD_TITLE: Record<ServiceId, string> = {
-  haircut: 'Haircut Special',
   'premium-package': 'Premium Package',
   'delivery-haircut': 'Delivery Haircut',
   'haircut-wash': 'Haircut + Wash',

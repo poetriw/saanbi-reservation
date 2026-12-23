@@ -18,6 +18,19 @@ import {
   verifyAdminPassword,
   verifyAdminSessionToken,
 } from './api/_lib/adminAuth.js';
+import {
+  BookingConflictError,
+  createAtomicReservationPg,
+  DatabaseNotConfiguredError,
+  deleteReservationPg,
+  getPublicSchedulePg,
+  isDatabaseConfigured,
+  listReservationsPg,
+  NotFoundError,
+  updateReservationStatusPg,
+  ValidationError,
+  type ReservationStatus,
+} from './api/_lib/postgres.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -230,7 +243,99 @@ async function startServer() {
 
   app.use(express.json({ limit: '64kb' }));
 
-  // Optional WhatsApp Notification Relay (Primary DB is Firebase Firestore)
+  // Public non-PII schedule availability from PostgreSQL
+  app.get('/api/schedule', async (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store, max-age=0');
+    if (!isDatabaseConfigured()) {
+      res.status(503).json({
+        ok: false,
+        code: 'DB_UNCONFIGURED',
+        error:
+          'Database PostgreSQL belum terhubung. Atur POSTGRES_URL atau DATABASE_URL pada environment server.',
+        publicSlots: [],
+        blockedDates: [],
+        customSlots: [],
+      });
+      return;
+    }
+
+    try {
+      const schedule = await getPublicSchedulePg();
+      res.json({
+        ok: true,
+        storage: 'postgres',
+        ...schedule,
+      });
+    } catch (err) {
+      if (err instanceof DatabaseNotConfiguredError) {
+        res.status(503).json({
+          ok: false,
+          code: err.code,
+          error: err.message,
+          publicSlots: [],
+          blockedDates: [],
+          customSlots: [],
+        });
+        return;
+      }
+      console.error('GET /api/schedule error:', err instanceof Error ? err.message : err);
+      res.status(500).json({
+        ok: false,
+        error: 'Gagal memuat jadwal ketersediaan dari PostgreSQL.',
+      });
+    }
+  });
+
+  // Public atomic reservation creation in PostgreSQL
+  app.post('/api/reservations', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store, max-age=0');
+    const clientIp = req.ip || 'unknown';
+    if (isRateLimited(clientIp)) {
+      res.status(429).json({
+        ok: false,
+        error: 'Terlalu banyak permintaan reservasi. Silakan coba lagi dalam 1 menit.',
+      });
+      return;
+    }
+
+    const body = req.body ?? {};
+    try {
+      const booking = await createAtomicReservationPg({
+        fullName: typeof body.fullName === 'string' ? body.fullName : '',
+        whatsapp: typeof body.whatsapp === 'string' ? body.whatsapp : '',
+        instagram: typeof body.instagram === 'string' ? body.instagram : '',
+        serviceId: typeof body.serviceId === 'string' ? body.serviceId : '',
+        date: typeof body.date === 'string' ? body.date : '',
+        time: typeof body.time === 'string' ? body.time : '',
+        notes: typeof body.notes === 'string' ? body.notes : '',
+      });
+      res.status(201).json({
+        ok: true,
+        storage: 'postgres',
+        booking,
+      });
+    } catch (err) {
+      if (err instanceof DatabaseNotConfiguredError) {
+        res.status(503).json({ ok: false, code: err.code, error: err.message });
+        return;
+      }
+      if (err instanceof ValidationError) {
+        res.status(400).json({ ok: false, code: err.code, error: err.message });
+        return;
+      }
+      if (err instanceof BookingConflictError) {
+        res.status(409).json({ ok: false, code: err.code, error: err.message });
+        return;
+      }
+      console.error('POST /api/reservations error:', err instanceof Error ? err.message : err);
+      res.status(500).json({
+        ok: false,
+        error: 'Gagal menyimpan reservasi ke PostgreSQL. Silakan coba lagi.',
+      });
+    }
+  });
+
+  // Optional WhatsApp Notification Relay (Primary DB is PostgreSQL)
   app.post('/api/reservations/notify', async (req, res) => {
     const clientIp = req.ip || 'unknown';
     if (isRateLimited(clientIp)) {
@@ -410,13 +515,134 @@ async function startServer() {
     res.json({ ok: true, authenticated: false });
   });
 
-  app.get('/api/admin-reservations', (req, res) => {
+  app.get('/api/admin-reservations', async (req, res) => {
     if (!requireValidAdminSession(req, res)) return;
-    res.json({
-      ok: true,
-      storage: 'firestore',
-      collection: 'reservations',
-    });
+    if (!isDatabaseConfigured()) {
+      res.status(503).json({
+        ok: false,
+        code: 'DB_UNCONFIGURED',
+        error:
+          'Database PostgreSQL belum terhubung. Atur POSTGRES_URL atau DATABASE_URL pada environment server.',
+      });
+      return;
+    }
+
+    try {
+      const reservations = await listReservationsPg();
+      res.json({
+        ok: true,
+        storage: 'postgres',
+        reservations,
+      });
+    } catch (err) {
+      if (err instanceof DatabaseNotConfiguredError) {
+        res.status(503).json({ ok: false, code: err.code, error: err.message });
+        return;
+      }
+      console.error('GET /api/admin-reservations error:', err instanceof Error ? err.message : err);
+      res.status(500).json({
+        ok: false,
+        error: 'Gagal memuat data reservasi dari PostgreSQL.',
+      });
+    }
+  });
+
+  app.patch('/api/admin-reservations', async (req, res) => {
+    if (!requireValidAdminSession(req, res)) return;
+    if (!isSameOriginMutation(req)) {
+      res.status(403).json({ ok: false, error: 'Origin tidak diizinkan.' });
+      return;
+    }
+    if (!isDatabaseConfigured()) {
+      res.status(503).json({
+        ok: false,
+        code: 'DB_UNCONFIGURED',
+        error:
+          'Database PostgreSQL belum terhubung. Atur POSTGRES_URL atau DATABASE_URL pada environment server.',
+      });
+      return;
+    }
+
+    const id = typeof req.body?.id === 'string' ? req.body.id : '';
+    const status = typeof req.body?.status === 'string' ? req.body.status : '';
+
+    try {
+      const updated = await updateReservationStatusPg(id, status as ReservationStatus);
+      res.json({
+        ok: true,
+        storage: 'postgres',
+        reservation: updated,
+      });
+    } catch (err) {
+      if (err instanceof ValidationError) {
+        res.status(400).json({ ok: false, code: err.code, error: err.message });
+        return;
+      }
+      if (err instanceof NotFoundError) {
+        res.status(404).json({ ok: false, code: err.code, error: err.message });
+        return;
+      }
+      if (err instanceof BookingConflictError) {
+        res.status(409).json({ ok: false, code: err.code, error: err.message });
+        return;
+      }
+      if (err instanceof DatabaseNotConfiguredError) {
+        res.status(503).json({ ok: false, code: err.code, error: err.message });
+        return;
+      }
+      console.error('PATCH /api/admin-reservations error:', err instanceof Error ? err.message : err);
+      res.status(500).json({
+        ok: false,
+        error: 'Gagal memperbarui status reservasi di PostgreSQL.',
+      });
+    }
+  });
+
+  app.delete('/api/admin-reservations', async (req, res) => {
+    if (!requireValidAdminSession(req, res)) return;
+    if (!isSameOriginMutation(req)) {
+      res.status(403).json({ ok: false, error: 'Origin tidak diizinkan.' });
+      return;
+    }
+    if (!isDatabaseConfigured()) {
+      res.status(503).json({
+        ok: false,
+        code: 'DB_UNCONFIGURED',
+        error:
+          'Database PostgreSQL belum terhubung. Atur POSTGRES_URL atau DATABASE_URL pada environment server.',
+      });
+      return;
+    }
+
+    const rawId =
+      typeof req.query?.id === 'string' && req.query.id.trim()
+        ? req.query.id.trim()
+        : typeof req.body?.id === 'string'
+          ? req.body.id.trim()
+          : '';
+
+    try {
+      await deleteReservationPg(rawId);
+      res.json({ ok: true, storage: 'postgres', deletedId: rawId });
+    } catch (err) {
+      if (err instanceof ValidationError) {
+        res.status(400).json({ ok: false, code: err.code, error: err.message });
+        return;
+      }
+      if (err instanceof NotFoundError) {
+        res.status(404).json({ ok: false, code: err.code, error: err.message });
+        return;
+      }
+      if (err instanceof DatabaseNotConfiguredError) {
+        res.status(503).json({ ok: false, code: err.code, error: err.message });
+        return;
+      }
+      console.error('DELETE /api/admin-reservations error:', err instanceof Error ? err.message : err);
+      res.status(500).json({
+        ok: false,
+        error: 'Gagal menghapus reservasi dari PostgreSQL.',
+      });
+    }
   });
 
   const httpServer = http.createServer(app);

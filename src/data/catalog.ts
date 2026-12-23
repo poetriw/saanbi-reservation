@@ -1,5 +1,4 @@
 export type ServiceId =
-  | 'haircut'
   | 'delivery-haircut'
   | 'haircut-wash'
   | 'haircut-styling'

@@ -1,5 +1,4 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
 import {
   ArrowLeft,
   CalendarClock,
@@ -14,6 +13,7 @@ import {
   LogOut,
   MessageCircle,
   Moon,
+  RefreshCw,
   Search,
   ShieldAlert,
   ShieldCheck,
@@ -23,14 +23,13 @@ import {
   XCircle,
 } from 'lucide-react';
 import type { ThemeMode } from '../hooks/useTheme';
-import { auth, BOOTSTRAPPED_ADMIN_EMAIL, googleProvider } from '../lib/firebase';
 import {
-  checkIsUserAdmin,
-  subscribeFirestoreReservations,
-  updateFirestoreReservationStatus,
-  type FirestoreReservationRecord,
+  ApiRequestError,
+  fetchAdminReservations,
+  updateAdminReservationStatus,
+  type ReservationRecord,
   type ReservationStatus,
-} from '../lib/firestoreService';
+} from '../lib/reservationsApi';
 import {
   filterReservations,
   formatReservationTimestamp,
@@ -110,7 +109,7 @@ export const HiddenAdminPage: React.FC<HiddenAdminPageProps> = ({
   const isDark = theme === 'dark';
   const todayIso = useMemo(() => formatLocalDateISO(new Date()), []);
 
-  // Hidden server password-gate states
+  // Hidden server password-gate states (ADMIN_PASSWORD cookie only, no Google login)
   const [checkingSession, setCheckingSession] = useState(true);
   const [authenticated, setAuthenticated] = useState(false);
   const [configured, setConfigured] = useState(true);
@@ -124,17 +123,12 @@ export const HiddenAdminPage: React.FC<HiddenAdminPageProps> = ({
   const [authSubmitting, setAuthSubmitting] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
 
-  // Firebase Google Admin auth states (protects Firestore PII rules)
-  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
-  const [checkingFirebaseAuth, setCheckingFirebaseAuth] = useState(true);
-  const [firebaseAdminReady, setFirebaseAdminReady] = useState(false);
-  const [firebaseAuthBusy, setFirebaseAuthBusy] = useState(false);
-  const [firebaseAuthError, setFirebaseAuthError] = useState<string | null>(null);
-
-  // Live Firestore reservations state
+  // PostgreSQL reservations state
   const [loadingRows, setLoadingRows] = useState(false);
-  const [reservations, setReservations] = useState<FirestoreReservationRecord[]>([]);
+  const [reservations, setReservations] = useState<ReservationRecord[]>([]);
+  const [dbUnconfigured, setDbUnconfigured] = useState(false);
   const [dashboardError, setDashboardError] = useState<string | null>(null);
+  const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(null);
 
   // View tab, filters & row mutations
   const [activeTab, setActiveTab] = useState<DashboardTab>('table');
@@ -203,61 +197,57 @@ export const HiddenAdminPage: React.FC<HiddenAdminPageProps> = ({
     void verifySession();
   }, [verifySession]);
 
-  // Monitor Firebase Auth status once server gate is unlocked
+  const loadReservations = useCallback(async (silent = false) => {
+    if (!silent) {
+      setLoadingRows(true);
+    }
+    setDashboardError(null);
+    try {
+      const rows = await fetchAdminReservations();
+      setReservations(rows);
+      setDbUnconfigured(false);
+      setLastSyncedAt(Date.now());
+    } catch (err) {
+      if (err instanceof ApiRequestError) {
+        if (err.status === 401) {
+          setAuthenticated(false);
+          setReservations([]);
+          setAuthError('Sesi admin sudah berakhir. Silakan masuk kembali.');
+          return;
+        }
+        if (err.code === 'DB_UNCONFIGURED') {
+          setDbUnconfigured(true);
+          setReservations([]);
+          return;
+        }
+        setDashboardError(err.message);
+      } else {
+        setDashboardError('Gagal memuat data reservasi dari PostgreSQL.');
+      }
+    } finally {
+      if (!silent) {
+        setLoadingRows(false);
+      }
+    }
+  }, []);
+
+  // Load reservations immediately after ADMIN_PASSWORD session is active + periodic sync
   useEffect(() => {
     if (!authenticated) {
-      setFirebaseAdminReady(false);
-      setCheckingFirebaseAuth(false);
-      return;
-    }
-
-    setCheckingFirebaseAuth(true);
-    const unsub = onAuthStateChanged(auth, async (user) => {
-      setFirebaseUser(user);
-      setFirebaseAuthError(null);
-
-      if (!user) {
-        setFirebaseAdminReady(false);
-        setCheckingFirebaseAuth(false);
-        return;
-      }
-
-      const isAdmin = await checkIsUserAdmin(user.uid, user.email, user.emailVerified);
-      setFirebaseAdminReady(isAdmin);
-      setCheckingFirebaseAuth(false);
-    });
-
-    return () => unsub();
-  }, [authenticated]);
-
-  // Subscribe live to Firestore `reservations` collection only when verified admin is active
-  useEffect(() => {
-    if (!authenticated || !firebaseAdminReady) {
       setReservations([]);
+      setDbUnconfigured(false);
       setLoadingRows(false);
       return;
     }
 
-    setLoadingRows(true);
-    setDashboardError(null);
+    void loadReservations(false);
 
-    const unsub = subscribeFirestoreReservations(
-      (rows) => {
-        setReservations(rows);
-        setLoadingRows(false);
-      },
-      (err) => {
-        setLoadingRows(false);
-        setDashboardError(
-          err.message.includes('permission')
-            ? 'Akses Firestore ditolak. Pastikan Anda masuk dengan akun Google Admin terdaftar.'
-            : 'Gagal memuat data reservasi dari Firestore.'
-        );
-      }
-    );
+    const timer = window.setInterval(() => {
+      void loadReservations(true);
+    }, 30_000);
 
-    return () => unsub();
-  }, [authenticated, firebaseAdminReady]);
+    return () => window.clearInterval(timer);
+  }, [authenticated, loadReservations]);
 
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -353,55 +343,16 @@ export const HiddenAdminPage: React.FC<HiddenAdminPageProps> = ({
     } finally {
       setAuthenticated(false);
       setReservations([]);
+      setDbUnconfigured(false);
       setExpiresAt(null);
       setPasswordInput('');
       setDashboardError(null);
-    }
-  };
-
-  const handleConnectGoogleAdmin = async () => {
-    setFirebaseAuthBusy(true);
-    setFirebaseAuthError(null);
-    try {
-      googleProvider.setCustomParameters({ prompt: 'select_account' });
-      const cred = await signInWithPopup(auth, googleProvider);
-      const isAdmin = await checkIsUserAdmin(
-        cred.user.uid,
-        cred.user.email,
-        cred.user.emailVerified
-      );
-      setFirebaseAdminReady(isAdmin);
-      if (!isAdmin) {
-        setFirebaseAuthError(
-          `Akun ${cred.user.email ?? 'ini'} belum terdaftar sebagai admin SAANBI (${BOOTSTRAPPED_ADMIN_EMAIL}).`
-        );
-      }
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : '';
-      if (msg.includes('popup-closed-by-user') || msg.includes('cancelled-popup-request')) {
-        setFirebaseAuthError('Jendela login Google ditutup sebelum selesai.');
-      } else {
-        setFirebaseAuthError('Gagal menghubungkan akun Google Admin. Coba lagi.');
-      }
-    } finally {
-      setFirebaseAuthBusy(false);
-    }
-  };
-
-  const handleDisconnectGoogle = async () => {
-    setFirebaseAuthBusy(true);
-    try {
-      await signOut(auth);
-      setFirebaseAdminReady(false);
-      setReservations([]);
-      setFirebaseAuthError(null);
-    } finally {
-      setFirebaseAuthBusy(false);
+      setLastSyncedAt(null);
     }
   };
 
   const handleUpdateStatus = async (
-    row: FirestoreReservationRecord,
+    row: ReservationRecord,
     nextStatus: ReservationStatus
   ) => {
     if (row.status === nextStatus) return;
@@ -409,9 +360,22 @@ export const HiddenAdminPage: React.FC<HiddenAdminPageProps> = ({
     setDashboardError(null);
 
     try {
-      await updateFirestoreReservationStatus(row, nextStatus);
-    } catch {
-      setDashboardError('Gagal memperbarui status reservasi di Firestore. Coba lagi.');
+      const updated = await updateAdminReservationStatus(row.id, nextStatus);
+      setReservations((prev) =>
+        prev.map((item) => (item.id === updated.id ? updated : item))
+      );
+      setLastSyncedAt(Date.now());
+    } catch (err) {
+      if (err instanceof ApiRequestError) {
+        if (err.status === 401) {
+          setAuthenticated(false);
+          setAuthError('Sesi admin sudah berakhir. Silakan masuk kembali.');
+          return;
+        }
+        setDashboardError(err.message);
+      } else {
+        setDashboardError('Gagal memperbarui status reservasi di PostgreSQL. Coba lagi.');
+      }
     } finally {
       setUpdatingRowId(null);
     }
@@ -455,7 +419,7 @@ export const HiddenAdminPage: React.FC<HiddenAdminPageProps> = ({
                 SAANBI PANEL
               </p>
               <p className="font-mono text-[11px] text-[#4F5565] dark:text-white/55">
-                Manajemen Reservasi Firestore
+                Manajemen Reservasi PostgreSQL
               </p>
             </div>
           </div>
@@ -612,14 +576,14 @@ export const HiddenAdminPage: React.FC<HiddenAdminPageProps> = ({
 
               <p className="mt-5 flex items-center justify-center gap-1.5 text-[11px] text-[#4F5565] dark:text-white/50">
                 <ShieldCheck className="h-3.5 w-3.5 text-[#243BFF] dark:text-[#8EA0FF]" aria-hidden="true" />
-                <span>Sesi terlindungi cookie terenkripsi · Berlaku 8 jam</span>
+                <span>Cukup password admin · Cookie aman berlaku 8 jam</span>
               </p>
             </div>
           </div>
         ) : (
           /* ======================== AUTHENTICATED DASHBOARD ======================== */
           <div className="space-y-7" data-testid="admin-dashboard-view">
-            {/* Heading & Live Sync Status */}
+            {/* Heading & Sync Controls */}
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
               <div>
                 <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#243BFF] dark:text-[#8EA0FF]">
@@ -631,41 +595,32 @@ export const HiddenAdminPage: React.FC<HiddenAdminPageProps> = ({
                 <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs sm:text-sm text-[#4F5565] dark:text-white/60">
                   <span className="inline-flex items-center gap-1.5 font-semibold text-[#05060A] dark:text-white">
                     <Database className="h-3.5 w-3.5 text-[#243BFF] dark:text-[#8EA0FF]" aria-hidden="true" />
-                    Firebase Firestore (Real-time)
+                    PostgreSQL Server
                   </span>
                   {expiresAt ? <span>· Sesi aktif hingga {formatExpiry(expiresAt)}</span> : null}
+                  {lastSyncedAt ? <span>· Diperbarui {formatExpiry(lastSyncedAt)}</span> : null}
                   {authSource === 'runtime_claimed' ? <span>· Mode pratinjau</span> : null}
                 </p>
               </div>
 
-              {firebaseUser && (
-                <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
-                  <span className="rounded-full border border-black/12 dark:border-white/15 bg-[#F6F7F9] dark:bg-[#0B0C10] px-3.5 py-2 font-mono text-[11px] text-[#252832] dark:text-white/80">
-                    {firebaseUser.email}
-                  </span>
-                  <button
-                    type="button"
-                    disabled={firebaseAuthBusy}
-                    onClick={() => void handleDisconnectGoogle()}
-                    className="rounded-full border border-black/12 dark:border-white/15 px-3.5 py-2 text-xs font-semibold text-[#4F5565] dark:text-white/70 hover:border-[#243BFF] hover:text-[#243BFF] dark:hover:border-white dark:hover:text-white transition-colors"
-                  >
-                    Ganti Akun Google
-                  </button>
-                </div>
-              )}
+              <button
+                type="button"
+                disabled={loadingRows}
+                onClick={() => void loadReservations(false)}
+                className="inline-flex items-center gap-2 self-start sm:self-auto rounded-full border border-black/14 dark:border-white/15 bg-white dark:bg-[#0B0C10] px-4 py-2 text-xs font-semibold text-[#05060A] dark:text-white hover:border-[#243BFF] dark:hover:border-white disabled:opacity-60 transition-colors"
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${loadingRows ? 'animate-spin' : ''}`}
+                  aria-hidden="true"
+                />
+                <span>Muat Ulang</span>
+              </button>
             </div>
 
-            {checkingFirebaseAuth ? (
-              <div className="luxury-card rounded-3xl p-10 text-center">
-                <div className="mx-auto h-8 w-8 animate-spin rounded-full border-2 border-[#243BFF] border-t-transparent" />
-                <p className="mt-3 text-sm text-[#4F5565] dark:text-white/60">
-                  Memeriksa koneksi akun admin Firestore...
-                </p>
-              </div>
-            ) : !firebaseAdminReady ? (
-              /* ======================== GOOGLE ADMIN FIRESTORE CONNECTION ======================== */
+            {dbUnconfigured ? (
+              /* ======================== POSTGRESQL CONNECTION NOTICE ======================== */
               <div
-                data-testid="firebase-admin-connect-card"
+                data-testid="postgres-unconfigured-card"
                 className="luxury-card rounded-3xl p-6 sm:p-8 max-w-2xl"
               >
                 <div className="flex items-start gap-4">
@@ -674,57 +629,19 @@ export const HiddenAdminPage: React.FC<HiddenAdminPageProps> = ({
                   </span>
                   <div className="flex-1">
                     <h2 className="font-display text-lg sm:text-xl font-bold text-[#05060A] dark:text-white">
-                      {firebaseUser
-                        ? 'Akun Google Belum Terdaftar sebagai Admin'
-                        : 'Hubungkan Akun Google Admin ke Firestore'}
+                      Database PostgreSQL Belum Terhubung
                     </h2>
                     <p className="mt-1.5 text-xs sm:text-sm text-[#4F5565] dark:text-white/65 leading-relaxed">
-                      Data pribadi pelanggan pada koleksi{' '}
+                      Tambahkan variabel lingkungan{' '}
                       <code className="font-mono font-semibold text-[#05060A] dark:text-white">
-                        reservations
+                        POSTGRES_URL
                       </code>{' '}
-                      dilindungi oleh Firestore Security Rules. Silakan masuk dengan akun Google admin (
-                      <span className="font-mono font-semibold">{BOOTSTRAPPED_ADMIN_EMAIL}</span>) untuk melihat tabel reservasi dan mengubah status secara real-time.
+                      atau{' '}
+                      <code className="font-mono font-semibold text-[#05060A] dark:text-white">
+                        DATABASE_URL
+                      </code>{' '}
+                      (dari Neon atau Supabase di menu Storage Vercel), lalu redeploy. Tabel reservasi dan jadwal akan dibuat otomatis pada koneksi pertama.
                     </p>
-
-                    {firebaseAuthError && (
-                      <div
-                        role="alert"
-                        className="mt-4 rounded-2xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-xs sm:text-sm text-rose-700 dark:text-rose-300"
-                      >
-                        {firebaseAuthError}
-                      </div>
-                    )}
-
-                    <div className="mt-5 flex flex-wrap items-center gap-3">
-                      <button
-                        type="button"
-                        data-testid="connect-google-admin-btn"
-                        disabled={firebaseAuthBusy}
-                        onClick={() => void handleConnectGoogleAdmin()}
-                        className="inline-flex items-center gap-2 rounded-full bg-[#243BFF] hover:bg-[#1A30E8] disabled:opacity-60 px-5 py-3 text-xs sm:text-sm font-bold text-white transition-all cobalt-glow"
-                      >
-                        <ShieldCheck className="h-4 w-4" aria-hidden="true" />
-                        <span>
-                          {firebaseAuthBusy
-                            ? 'Menghubungkan...'
-                            : firebaseUser
-                              ? 'Pilih Akun Google Admin Lain'
-                              : 'Hubungkan Google Admin'}
-                        </span>
-                      </button>
-
-                      {firebaseUser && (
-                        <button
-                          type="button"
-                          disabled={firebaseAuthBusy}
-                          onClick={() => void handleDisconnectGoogle()}
-                          className="rounded-full border border-black/14 dark:border-white/15 px-4 py-3 text-xs sm:text-sm font-semibold text-[#4F5565] dark:text-white/75 hover:border-[#05060A] dark:hover:border-white transition-colors"
-                        >
-                          Putuskan Akun
-                        </button>
-                      )}
-                    </div>
                   </div>
                 </div>
               </div>
@@ -929,7 +846,7 @@ export const HiddenAdminPage: React.FC<HiddenAdminPageProps> = ({
                   <div className="luxury-card rounded-3xl overflow-hidden">
                     {loadingRows && reservations.length === 0 ? (
                       <div className="py-16 text-center text-sm text-[#4F5565] dark:text-white/60">
-                        Memuat data reservasi dari Firestore...
+                        Memuat data reservasi dari PostgreSQL...
                       </div>
                     ) : filteredReservations.length === 0 ? (
                       <div className="py-16 px-4 text-center">
@@ -1073,7 +990,7 @@ export const HiddenAdminPage: React.FC<HiddenAdminPageProps> = ({
                   <div className="space-y-5" data-testid="schedule-view">
                     {loadingRows && reservations.length === 0 ? (
                       <div className="luxury-card rounded-3xl py-16 text-center text-sm text-[#4F5565] dark:text-white/60">
-                        Memuat jadwal booking dari Firestore...
+                        Memuat jadwal booking dari PostgreSQL...
                       </div>
                     ) : groupedSchedule.length === 0 ? (
                       <div className="luxury-card rounded-3xl py-16 px-4 text-center">

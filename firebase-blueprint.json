@@ -55,7 +55,7 @@
         },
         "serviceId": {
           "type": "string",
-          "enum": ["haircut", "delivery-haircut", "haircut-wash", "haircut-styling", "haircut-beard", "premium-package"]
+          "enum": ["delivery-haircut", "haircut-wash", "haircut-styling", "haircut-beard", "premium-package"]
         },
         "price": {
           "type": "number"
@@ -117,7 +117,7 @@
         },
         "serviceId": {
           "type": "string",
-          "enum": ["haircut", "delivery-haircut", "haircut-wash", "haircut-styling", "haircut-beard", "premium-package"]
+          "enum": ["delivery-haircut", "haircut-wash", "haircut-styling", "haircut-beard", "premium-package"]
         },
         "serviceName": {
           "type": "string",

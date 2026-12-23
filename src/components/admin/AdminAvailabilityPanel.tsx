@@ -108,14 +108,12 @@ export const AdminAvailabilityPanel: React.FC<AdminAvailabilityPanelProps> = ({
 
   const counts = useMemo(() => {
     let available = 0;
-    let booked = 0;
-    let blocked = 0;
+    let unavailable = 0;
     for (const s of dailySlots) {
       if (s.state === 'available') available += 1;
-      else if (s.state === 'booked') booked += 1;
-      else if (s.state === 'blocked') blocked += 1;
+      else if (s.state === 'booked' || s.state === 'blocked') unavailable += 1;
     }
-    return { available, booked, blocked };
+    return { available, unavailable };
   }, [dailySlots]);
 
   const selectedBooking = selectedBookedKey ? activeBookingBySlotKey.get(selectedBookedKey) ?? null : null;
@@ -345,7 +343,7 @@ export const AdminAvailabilityPanel: React.FC<AdminAvailabilityPanelProps> = ({
           </p>
         )}
 
-        {/* Legend Row (mirrors screenshot) */}
+        {/* Legend Row */}
         <div className="mt-5 flex flex-wrap items-center justify-between gap-3 text-xs">
           <div className="flex flex-wrap items-center gap-4 sm:gap-5">
             <div className="flex items-center gap-2 text-[#05060A] dark:text-slate-300">
@@ -354,11 +352,7 @@ export const AdminAvailabilityPanel: React.FC<AdminAvailabilityPanelProps> = ({
             </div>
             <div className="flex items-center gap-2 text-[#05060A] dark:text-slate-300">
               <span className="h-3.5 w-3.5 rounded bg-red-600/85 inline-block" aria-hidden="true" />
-              <span>Terbook</span>
-            </div>
-            <div className="flex items-center gap-2 text-[#05060A] dark:text-slate-300">
-              <span className="h-3.5 w-3.5 rounded bg-amber-500/85 inline-block" aria-hidden="true" />
-              <span>Diblokir Admin</span>
+              <span>Tidak Tersedia</span>
             </div>
             <div className="flex items-center gap-2 text-[#4F5565] dark:text-slate-400">
               <span className="h-3.5 w-3.5 rounded bg-slate-200 dark:bg-[#171920] border border-slate-300 dark:border-white/16 inline-block" aria-hidden="true" />
@@ -367,7 +361,7 @@ export const AdminAvailabilityPanel: React.FC<AdminAvailabilityPanelProps> = ({
           </div>
 
           <p className="text-[11px] text-[#4F5565] dark:text-slate-400">
-            Klik slot biru untuk blokir · Klik slot kuning untuk buka kembali
+            Klik slot biru untuk tandai tidak tersedia · Klik slot merah untuk buka / lihat detail
           </p>
         </div>
 
@@ -377,8 +371,7 @@ export const AdminAvailabilityPanel: React.FC<AdminAvailabilityPanelProps> = ({
             {formatIndonesianDate(selectedDate)}
           </h2>
           <p className="text-xs font-mono text-[#4F5565] dark:text-slate-400 tabular-nums">
-            {counts.available} tersedia · {counts.booked} terbook
-            {counts.blocked > 0 ? ` · ${counts.blocked} diblokir` : ''}
+            {counts.available} tersedia · {counts.unavailable} tidak tersedia
           </p>
         </div>
 
@@ -421,16 +414,12 @@ export const AdminAvailabilityPanel: React.FC<AdminAvailabilityPanelProps> = ({
                 cardClass =
                   'border-[#1630E8] bg-[#1630E8] hover:bg-[#1127C7] text-white cobalt-glow-subtle hover:-translate-y-0.5 cursor-pointer';
                 statusLabel = slot.isExtra ? 'Tersedia (Ekstra)' : 'Tersedia';
-              } else if (isBooked) {
+              } else if (isBooked || isBlocked) {
                 cardClass = isSelectedBooked
                   ? 'border-red-600 bg-red-100 dark:bg-red-950/60 text-red-800 dark:text-red-200 ring-2 ring-red-500/40 cursor-pointer'
                   : 'border-red-500/40 bg-red-50 dark:bg-red-950/35 hover:bg-red-100/80 dark:hover:bg-red-950/50 text-red-700 dark:text-red-300 cursor-pointer';
-                statusLabel = 'Terbook';
-              } else if (isBlocked) {
-                cardClass =
-                  'border-amber-500/50 bg-amber-50 dark:bg-amber-950/35 hover:bg-amber-100/80 dark:hover:bg-amber-950/50 text-amber-800 dark:text-amber-200 cursor-pointer';
-                statusLabel = 'Diblokir';
-                IconComponent = Lock;
+                statusLabel = 'Tidak Tersedia';
+                IconComponent = isBlocked ? Lock : Clock;
               }
 
               return (
@@ -440,9 +429,9 @@ export const AdminAvailabilityPanel: React.FC<AdminAvailabilityPanelProps> = ({
                     disabled={isPast || mutating}
                     aria-label={`Slot ${slot.time} WITA status ${statusLabel}${
                       isAvailable
-                        ? ', klik untuk memblokir'
+                        ? ', klik untuk menandai tidak tersedia'
                         : isBlocked
-                          ? ', klik untuk membuka'
+                          ? ', klik untuk membuka kembali'
                           : isBooked
                             ? ', klik untuk detail reservasi'
                             : ''
@@ -480,13 +469,13 @@ export const AdminAvailabilityPanel: React.FC<AdminAvailabilityPanelProps> = ({
           </div>
         )}
 
-        {/* Inline Booking Summary when a "Terbook" slot is clicked */}
+        {/* Inline Booking Summary when a booked "Tidak Tersedia" slot is clicked */}
         {selectedBookedKey && (
           <div className="mt-5 rounded-2xl border border-red-500/30 bg-red-50/60 dark:bg-red-950/25 p-4 sm:p-5">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-red-700 dark:text-red-300">
-                  Detail Slot Terbook
+                  Detail Reservasi Pelanggan
                 </p>
                 {selectedBooking ? (
                   <div className="mt-2 space-y-1.5 text-xs sm:text-sm">

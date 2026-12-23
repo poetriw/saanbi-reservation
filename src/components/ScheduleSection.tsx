@@ -130,7 +130,9 @@ export const ScheduleSection: React.FC<ScheduleSectionProps> = ({
   const availableDailyCount = dailySlots.filter(
     (s) => s.state === 'available' || s.state === 'selected'
   ).length;
-  const bookedDailyCount = dailySlots.filter((s) => s.state === 'booked').length;
+  const unavailableDailyCount = dailySlots.filter(
+    (s) => s.state === 'booked' || s.state === 'blocked'
+  ).length;
   const selectedDateBlockedReason = blockedMap.get(selectedDate);
 
   return (
@@ -268,19 +270,12 @@ export const ScheduleSection: React.FC<ScheduleSectionProps> = ({
                 <span>Tersedia</span>
               </div>
               <div className="flex items-center gap-2 text-[#05060A] dark:text-slate-300">
-                <span
-                  className="h-3.5 w-3.5 rounded bg-[#0B0C10] dark:bg-[#1C1F27] ring-2 ring-[#4C63FF] inline-block"
-                  aria-hidden="true"
-                />
-                <span>Sedang Dipilih</span>
-              </div>
-              <div className="flex items-center gap-2 text-[#05060A] dark:text-slate-300">
                 <span className="h-3.5 w-3.5 rounded bg-red-600/85 inline-block" aria-hidden="true" />
-                <span>Terbook</span>
+                <span>Tidak Tersedia</span>
               </div>
               <div className="flex items-center gap-2 text-[#4F5565] dark:text-slate-400">
                 <span className="h-3.5 w-3.5 rounded bg-slate-200 dark:bg-[#171920] border border-slate-300 dark:border-white/16 inline-block" aria-hidden="true" />
-                <span>Lewat / Diblokir</span>
+                <span>Lewat</span>
               </div>
             </div>
 
@@ -310,7 +305,7 @@ export const ScheduleSection: React.FC<ScheduleSectionProps> = ({
                   {formatIndonesianDate(selectedDate)}
                 </h3>
                 <p className="text-xs font-mono text-[#4F5565] dark:text-slate-400 tabular-nums">
-                  {availableDailyCount} tersedia · {bookedDailyCount} terbook
+                  {availableDailyCount} tersedia · {unavailableDailyCount} tidak tersedia
                 </p>
               </div>
 
@@ -327,14 +322,14 @@ export const ScheduleSection: React.FC<ScheduleSectionProps> = ({
               ) : (
                 <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
                   {dailySlots.map((slot) => {
-                    const isBooked = slot.state === 'booked';
+                    const isUnavailable = slot.state === 'booked' || slot.state === 'blocked';
                     const isSelected = slot.state === 'selected';
                     const isAvailable = slot.state === 'available';
-                    const isDisabled = isBooked || slot.state === 'blocked' || slot.state === 'past';
+                    const isDisabled = isUnavailable || slot.state === 'past';
 
                     let cardClass =
                       'border-black/10 dark:border-white/10 bg-[#F2F3F6] dark:bg-[#0D0E12]/70 text-slate-400 dark:text-slate-600 cursor-not-allowed';
-                    let statusLabel = slot.state === 'past' ? 'Lewat' : 'Diblokir';
+                    let statusLabel = 'Lewat';
 
                     if (isAvailable) {
                       cardClass =
@@ -342,12 +337,12 @@ export const ScheduleSection: React.FC<ScheduleSectionProps> = ({
                       statusLabel = slot.isExtra ? 'Tersedia (Ekstra)' : 'Tersedia';
                     } else if (isSelected) {
                       cardClass =
-                        'border-[#4C63FF] bg-[#0B0C10] dark:bg-[#1C1F27] text-white ring-2 ring-[#4C63FF]';
-                      statusLabel = 'Dipilih';
-                    } else if (isBooked) {
+                        'border-[#4C63FF] bg-[#1630E8] text-white ring-2 ring-[#05060A] dark:ring-white';
+                      statusLabel = 'Tersedia';
+                    } else if (isUnavailable) {
                       cardClass =
                         'border-red-500/40 bg-red-50 dark:bg-red-950/35 text-red-700 dark:text-red-300 cursor-not-allowed';
-                      statusLabel = 'Terbook';
+                      statusLabel = 'Tidak Tersedia';
                     }
 
                     return (
@@ -378,7 +373,7 @@ export const ScheduleSection: React.FC<ScheduleSectionProps> = ({
           ) : (
             /* WEEKLY VIEW */
             <div className="mt-6 overflow-x-auto pb-2">
-              <div className="grid grid-cols-7 gap-3 min-w-[760px]">
+              <div className="grid grid-cols-7 gap-2.5 min-w-[1080px]">
                 {weeklyMatrix.map((dayCol) => {
                   const isCurrentSelectedDay = dayCol.date === selectedDate;
                   return (
@@ -406,7 +401,7 @@ export const ScheduleSection: React.FC<ScheduleSectionProps> = ({
                       {dayCol.blockedReason ? (
                         <div className="flex-1 flex flex-col items-center justify-center py-6 text-center">
                           <span className="text-xs font-semibold text-red-600 dark:text-red-300">
-                            Libur / Blokir
+                            Tidak Tersedia
                           </span>
                           <span className="mt-1 text-[11px] text-[#4F5565] dark:text-slate-400 line-clamp-2">
                             {dayCol.blockedReason}
@@ -415,28 +410,28 @@ export const ScheduleSection: React.FC<ScheduleSectionProps> = ({
                       ) : (
                         <div className="flex flex-col gap-1.5">
                           {dayCol.slots.map((slot) => {
-                            const isBooked = slot.state === 'booked';
+                            const isUnavailable =
+                              slot.state === 'booked' || slot.state === 'blocked';
                             const isSelected = slot.state === 'selected';
                             const isAvailable = slot.state === 'available';
-                            const isDisabled =
-                              isBooked || slot.state === 'blocked' || slot.state === 'past';
+                            const isDisabled = isUnavailable || slot.state === 'past';
 
                             let btnClass =
                               'bg-[#F2F3F6] dark:bg-[#0F1116] text-slate-400 dark:text-slate-600 border-black/10 dark:border-white/10 cursor-not-allowed';
-                            let shortStatus = slot.state === 'past' ? 'Lewat' : 'Tutup';
+                            let shortStatus = 'Lewat';
 
                             if (isAvailable) {
                               btnClass =
                                 'bg-[#1630E8] hover:bg-[#1127C7] text-white border-[#1630E8] font-semibold';
-                              shortStatus = 'Buka';
+                              shortStatus = 'Tersedia';
                             } else if (isSelected) {
                               btnClass =
-                                'bg-[#0B0C10] dark:bg-[#1C1F27] text-white border-[#4C63FF] ring-1 ring-[#4C63FF]';
-                              shortStatus = 'Dipilih';
-                            } else if (isBooked) {
+                                'bg-[#1630E8] text-white border-[#1630E8] ring-2 ring-[#05060A] dark:ring-white font-semibold';
+                              shortStatus = 'Tersedia';
+                            } else if (isUnavailable) {
                               btnClass =
                                 'bg-red-50 dark:bg-red-950/35 text-red-700 dark:text-red-300 border-red-400/50 cursor-not-allowed';
-                              shortStatus = 'Book';
+                              shortStatus = 'Tidak Tersedia';
                             }
 
                             return (
@@ -446,10 +441,10 @@ export const ScheduleSection: React.FC<ScheduleSectionProps> = ({
                                 disabled={isDisabled}
                                 aria-label={`Mingguan ${dayCol.date} jam ${slot.time} ${shortStatus}`}
                                 onClick={() => onSelectSlot(slot.date, slot.time)}
-                                className={`flex items-center justify-between rounded-lg border px-2.5 py-1.5 text-xs font-mono tabular-nums transition-colors ${btnClass}`}
+                                className={`flex flex-col items-start rounded-lg border px-2.5 py-1.5 font-mono tabular-nums transition-colors ${btnClass}`}
                               >
-                                <span>{slot.time}</span>
-                                <span className="font-sans text-[11px] font-semibold">
+                                <span className="text-[11px] font-bold leading-tight">{slot.time}</span>
+                                <span className="font-sans text-[10px] font-semibold leading-tight opacity-95 whitespace-nowrap">
                                   {shortStatus}
                                 </span>
                               </button>

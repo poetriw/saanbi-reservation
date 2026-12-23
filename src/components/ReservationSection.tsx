@@ -190,7 +190,7 @@ export const ReservationSection: React.FC<ReservationSectionProps> = ({
     } catch (err) {
       const msg =
         err instanceof Error && err.message.includes('permission')
-          ? 'Slot tersebut baru saja dipesan atau tanggal sedang diblokir. Silakan pilih jam lain.'
+          ? 'Slot tersebut baru saja menjadi tidak tersedia. Silakan pilih jam lain.'
           : 'Gagal menyimpan reservasi. Periksa koneksi Anda lalu coba lagi.';
       setFormBannerError(msg);
       setShowSummaryModal(false);
@@ -633,7 +633,7 @@ export const ReservationSection: React.FC<ReservationSectionProps> = ({
 
                   {blockedRecord ? (
                     <div className="rounded-xl border border-red-500/30 bg-red-50 dark:bg-red-950/30 px-4 py-3 text-xs text-red-700 dark:text-red-300">
-                      Tanggal ini libur / diblokir: <strong>{blockedRecord.reason}</strong>. Silakan pilih tanggal lain.
+                      Tanggal ini tidak tersedia: <strong>{blockedRecord.reason}</strong>. Silakan pilih tanggal lain.
                     </div>
                   ) : (
                     <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 gap-2">
@@ -651,7 +651,7 @@ export const ReservationSection: React.FC<ReservationSectionProps> = ({
                               onChangeTime(slot.time);
                               if (errors.time) setErrors((p) => ({ ...p, time: undefined }));
                             }}
-                            aria-label={`Pilih jam ${slot.time} WITA (${isBooked ? 'Terbook' : isAvailable ? 'Tersedia' : 'Tidak tersedia'})`}
+                            aria-label={`Pilih jam ${slot.time} WITA (${isBooked ? 'Tidak tersedia' : isAvailable ? 'Tersedia' : slot.state === 'past' ? 'Lewat' : 'Tidak tersedia'})`}
                             className={`rounded-xl px-2.5 py-2.5 text-center font-mono text-xs font-semibold tabular-nums transition-all ${
                               isSelected
                                 ? 'bg-[#243BFF] text-white shadow-[0_6px_18px_-4px_rgba(36,59,255,0.65)] ring-2 ring-[#243BFF]/40'

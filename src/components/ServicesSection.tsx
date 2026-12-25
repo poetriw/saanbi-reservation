@@ -201,7 +201,7 @@ export const ServicesSection: React.FC<ServicesSectionProps> = ({
                 }`}
               >
                 <div>
-                  <h3 className="font-display text-[22px] sm:text-2xl font-normal tracking-tight text-[#05060A] dark:text-white/95">
+                  <h3 className="font-display text-[21px] sm:text-[22px] font-normal leading-tight tracking-tight text-[#05060A] dark:text-white/95 lg:min-h-[56px]">
                     {cardTitle}
                   </h3>
 
@@ -214,7 +214,7 @@ export const ServicesSection: React.FC<ServicesSectionProps> = ({
                     </span>
                   </div>
 
-                  <p className="mt-4 text-xs sm:text-[13px] leading-relaxed text-[#4A5164] dark:text-white/70 min-h-[40px]">
+                  <p className="mt-4 text-xs sm:text-[13px] leading-relaxed text-[#4A5164] dark:text-white/70 min-h-[54px]">
                     {service.description}
                   </p>
 

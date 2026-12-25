@@ -198,7 +198,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
               {BARBER_PROFILE.fullName}
             </strong>{' '}
             ({BARBER_PROFILE.handle}) di {BARBER_PROFILE.location} — jadwal real-time WITA,
-            Haircut + Wash, Premium Package, hingga Delivery Haircut.
+            Haircut + Wash, Haircut + Wash + Styling, hingga Home Service.
           </p>
 
           {/* Signature Kissing Dual Pill CTA Pair */}
@@ -248,7 +248,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
               onClick={() => onQuickSelectService('delivery-haircut')}
               className="hover:text-[#05060A] dark:hover:text-white transition-colors"
             >
-              Delivery Haircut Rp 300K
+              Home Service Rp 500K
             </button>
           </div>
         </motion.div>

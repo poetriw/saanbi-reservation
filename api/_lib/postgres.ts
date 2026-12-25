@@ -39,31 +39,31 @@ export const DEFAULT_SEED_SERVICES: ServiceDTO[] = [
     sortOrder: 1,
   },
   {
-    id: 'premium-package',
-    name: 'Premium Package',
-    subtitle: 'Complete Grooming Ritual',
+    id: 'haircut-styling',
+    name: 'Haircut + Wash + Styling',
+    subtitle: 'Cut, Wash & Signature Styling',
     price: 165000,
-    durationMinutes: 75,
+    durationMinutes: 60,
     description:
-      'Pengalaman grooming terlengkap bersama Kapster SAANBI untuk tampilan maksimal tanpa kompromi.',
+      'Potongan presisi, keramas menyegarkan, blow-dry tekstur terarah, dan styling produk premium.',
     includes: [
-      'Full consultation & precision signature cut',
-      'Invigorating hair wash & pijat kulit kepala',
-      'Relaxing hot towel ritual & face refresh',
-      'Beard trim sculpting & razor detailing',
-      'Signature blow-dry & premium product finish',
+      'Konsultasi gaya editorial & arah tumbuh rambut',
+      'Precision scissor & fade haircut oleh @saannbi',
+      'Keramas menyeluruh & pijat kulit kepala',
+      'Directional blow-dry membentuk volume & tekstur',
+      'Matte clay atau water-based pomade premium',
     ],
     tier: 'primary',
     sortOrder: 2,
   },
   {
     id: 'delivery-haircut',
-    name: 'Delivery Haircut',
-    subtitle: 'Home Service Makassar',
-    price: 300000,
+    name: 'Home Service',
+    subtitle: 'Delivery Haircut Makassar',
+    price: 500000,
     durationMinutes: 90,
     description:
-      'Sesi potong rambut VIP langsung di rumah, hotel, atau kantor Anda bersama Isranbi Takdir.',
+      'Sesi potong rambut VIP langsung di rumah, hotel, atau kantor Anda bersama Sanbi Takdir.',
     includes: [
       'Kunjungan privat ke lokasi area Makassar',
       'Peralatan barber profesional & steril lengkap',
@@ -73,24 +73,6 @@ export const DEFAULT_SEED_SERVICES: ServiceDTO[] = [
     ],
     tier: 'primary',
     sortOrder: 3,
-  },
-  {
-    id: 'haircut-styling',
-    name: 'Haircut + Styling',
-    subtitle: 'Texture & Blow-Dry',
-    price: 110000,
-    durationMinutes: 60,
-    description:
-      'Potongan terukur dengan blow-dry tekstur terarah dan produk styling premium.',
-    includes: [
-      'Konsultasi gaya editorial & harian',
-      'Precision scissor & point-cut texturizing',
-      'Directional blow-dry membentuk volume',
-      'Matte clay atau water-based pomade premium',
-      'Tips perawatan & styling mandiri 2 menit',
-    ],
-    tier: 'combo',
-    sortOrder: 4,
   },
   {
     id: 'haircut-beard',
@@ -106,6 +88,24 @@ export const DEFAULT_SEED_SERVICES: ServiceDTO[] = [
       'Beard sculpting & garis pipi razor presisi',
       'Ritual handuk hangat (warm towel) relaksasi',
       'Finishing beard oil & hairline detailing',
+    ],
+    tier: 'combo',
+    sortOrder: 4,
+  },
+  {
+    id: 'premium-package',
+    name: 'Premium Package',
+    subtitle: 'Complete Grooming Ritual',
+    price: 165000,
+    durationMinutes: 75,
+    description:
+      'Pengalaman grooming terlengkap bersama Kapster SANBI untuk tampilan maksimal tanpa kompromi.',
+    includes: [
+      'Full consultation & precision signature cut',
+      'Invigorating hair wash & pijat kulit kepala',
+      'Relaxing hot towel ritual & face refresh',
+      'Beard trim sculpting & razor detailing',
+      'Signature blow-dry & premium product finish',
     ],
     tier: 'combo',
     sortOrder: 5,
@@ -418,6 +418,82 @@ export async function ensureSchema(): Promise<Pool> {
                   ]
                 );
               }
+            }
+          }
+          await client.query('COMMIT');
+        } catch (err) {
+          await client.query('ROLLBACK').catch(() => {});
+          throw err;
+        } finally {
+          client.release();
+        }
+      }
+
+      // One-time idempotent migration for revised service prices, names & primary tiers (Dec 2026)
+      const v2MigrationCheck = await pool.query(
+        `SELECT value FROM app_settings WHERE key = 'services_updated_v2_2026_12' LIMIT 1`
+      );
+      if (!v2MigrationCheck.rowCount || v2MigrationCheck.rowCount === 0) {
+        const client = await pool.connect();
+        try {
+          await client.query('BEGIN');
+          const lockCheck = await client.query(
+            `INSERT INTO app_settings (key, value, updated_at)
+             VALUES ('services_updated_v2_2026_12', 'true', NOW())
+             ON CONFLICT (key) DO NOTHING
+             RETURNING key`
+          );
+          if (lockCheck.rowCount && lockCheck.rowCount > 0) {
+            const stylingSeed = DEFAULT_SEED_SERVICES.find((s) => s.id === 'haircut-styling');
+            if (stylingSeed) {
+              await client.query(
+                `UPDATE services
+                 SET name = $2, subtitle = $3, price = $4, duration_minutes = $5,
+                     description = $6, includes = $7::text[], tier = $8, sort_order = $9,
+                     updated_at = NOW()
+                 WHERE id = $1`,
+                [
+                  stylingSeed.id,
+                  stylingSeed.name,
+                  stylingSeed.subtitle,
+                  stylingSeed.price,
+                  stylingSeed.durationMinutes,
+                  stylingSeed.description,
+                  stylingSeed.includes,
+                  stylingSeed.tier,
+                  stylingSeed.sortOrder,
+                ]
+              );
+            }
+            const homeSeed = DEFAULT_SEED_SERVICES.find((s) => s.id === 'delivery-haircut');
+            if (homeSeed) {
+              await client.query(
+                `UPDATE services
+                 SET name = $2, subtitle = $3, price = $4, duration_minutes = $5,
+                     description = $6, includes = $7::text[], tier = $8, sort_order = $9,
+                     updated_at = NOW()
+                 WHERE id = $1`,
+                [
+                  homeSeed.id,
+                  homeSeed.name,
+                  homeSeed.subtitle,
+                  homeSeed.price,
+                  homeSeed.durationMinutes,
+                  homeSeed.description,
+                  homeSeed.includes,
+                  homeSeed.tier,
+                  homeSeed.sortOrder,
+                ]
+              );
+            }
+            const premiumSeed = DEFAULT_SEED_SERVICES.find((s) => s.id === 'premium-package');
+            if (premiumSeed) {
+              await client.query(
+                `UPDATE services
+                 SET description = $2, tier = $3, sort_order = $4, updated_at = NOW()
+                 WHERE id = $1`,
+                [premiumSeed.id, premiumSeed.description, premiumSeed.tier, premiumSeed.sortOrder]
+              );
             }
           }
           await client.query('COMMIT');
